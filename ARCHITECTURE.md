@@ -80,3 +80,7 @@
 `workflow.js` 是纯逻辑教学 SOP 模块。滴定管/漏斗要求支撑；准备步骤不能跳过；`canDeliver`/`canFilter` 检查容量、库存和准备状态。状态保存在 `state.tools`；废物记录独立批次。新状态格式 openchemlab/0.3.1。导入旧版没有准备状态的仪器时，旧余液计入分类记录并要求重新准备。
 
 Worker 只执行一次 `solve`，通过 ID 与体系键校验响应，忽略过时结果；超时失败并重建 Worker。pH 曲线保存实际成功的平衡事件，不重新求解所有前缀。撤销停止连续操作、取消未完成请求并重算。转移不再依赖 UI 几何门槛，目标位置在画面中自动对准。原物料 `operations.js` 与化学引擎保留。
+
+## v0.3.2 直接操作
+
+interaction.js 的 clientToScene 使用当前 canvas 客户区与场景尺寸换算；chooseDropTarget 根据目标矩形与容差排序。pointerup 独立计算当前目标，避免丢失最后一次 pointermove 引起过期 hover。容器匹配独立于仪器层命中。药品空白投放生成 state.bottles，显式确认后以同一 commit 更新库存与接收剂量；未确认不变更化学库存。宽幅台面和响应式布局保持原有计算模块。
