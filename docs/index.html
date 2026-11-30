@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#183e43"><title>OpenChemLab · 开放化学实验室</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="./"><span class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M15 6h10m-7 0v12L8 32q-2 3 3 3h18q5 0 3-3L22 18V6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 27q8-3 16 0l4 6H8z" fill="#65c7b0"/><circle cx="23" cy="23" r="2" fill="#eac17c"/></svg></span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="top-center"><span class="version">V0.1 · 实验性预览</span><span class="top-model">25 °C / 理想水溶液</span></div><div class="top-actions"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="export">导出</button><button id="import">导入</button><button id="reset" class="outline-light">新建</button></div></header>
+<main class="layout">
+<aside class="left panel">
+  <div class="panel-title"><span class="eyebrow">01 / REAGENTS</span><h2>试剂与实验</h2><p>选择试剂，或拖入实验容器。</p></div>
+  <div class="search"><input id="search" placeholder="搜索化学式 / 中文名" aria-label="搜索试剂"></div>
+  <div id="categories" class="tabs" aria-label="试剂分类"></div>
+  <div id="reagents" class="reagents"></div>
+  <details class="presets" open><summary>探索实验 <span>06</span></summary><div id="presets"></div></details>
+</aside>
+<section class="center">
+  <div class="workspace-head"><div><span class="eyebrow">02 / WORKBENCH</span><h1>自由实验台</h1><p id="experiment-caption">建立自己的水溶液体系。</p></div><div class="status" id="status"><i></i> 就绪</div></div>
+  <div class="toolbar"><button id="add-beaker">＋ 烧杯</button><button id="add-flask">＋ 锥形瓶</button><button id="transfer">转移全部体系</button><button id="empty">清空容器</button><button id="remove" title="删除当前容器">删除</button></div>
+  <div id="bench" class="bench" aria-label="实验工作区"><div class="bench-tag">LAB / 01 <span>拖动器材 · 点击选中</span></div><div id="vessels"></div><div class="bench-foot">视觉效果为示意 · 液面为体积近似，沉淀颗粒为示意</div></div>
+  <div class="dose-card"><div class="dose-head"><div><span class="eyebrow">ADD SOLUTION</span><h3 id="chosen-reagent">选择试剂</h3></div><span class="target" id="target">未选容器</span></div><div class="dose-fields"><label>储备液浓度 (mol/L)<input id="molarity" type="number" min="0.000001" max="0.5" step="0.005" value="0.05"></label><label>添加体积 (mL)<input id="amount" type="number" min="0.01" max="250" step="0.5" value="5"></label><button id="add-dose" class="primary">加入试剂</button></div><div class="dose-note" id="dose-note">储备液视为已完全溶解；水的浓度输入不参与计算。</div></div>
+  <div class="bottom-grid"><section class="subpanel"><div class="small-heading"><h3>实验记录</h3><span id="log-count">0 次操作</span></div><div id="log" class="log"></div></section><section class="subpanel"><div class="small-heading"><h3>pH 变化</h3><span>按试剂记录前缀计算</span></div><div id="chart" class="chart"></div></section></div>
+</section>
+<aside class="right panel"><div class="panel-title"><span class="eyebrow">03 / ANALYSIS</span><h2>体系分析</h2><p id="inspector-title">选择实验容器</p></div>
+  <div id="stats" class="stats"></div>
+  <div class="inspector-tabs"><button data-tab="species" class="active">物种</button><button data-tab="phases">固相 / SI</button><button data-tab="principle">实验原理</button></div>
+  <div id="analysis" class="analysis"></div>
+  <div id="warnings" class="warnings"></div>
+  <details class="balancer"><summary>化学方程式配平</summary><p>输入已知反应物与生成物；离子电荷用 ^2+、^- 表示。配平不等同于预测反应。</p><textarea id="equation" rows="3" placeholder="例如 Fe2O3 + CO -> Fe + CO2"></textarea><button id="balance" class="primary">自动配平</button><div id="balance-result" role="status"></div></details>
+</aside>
+</main>
+<footer><span>OpenChemLab / 科学计算驱动的开放实验台</span><span>模型边界：水溶液平衡 · 未接入科研级外部求解器</span></footer>
+<div id="toast" role="status" aria-live="polite"></div><input type="file" id="file" accept=".json,application/json" hidden>
+<dialog id="transfer-dialog"><form method="dialog"><h2>转移全部体系</h2><p>源容器的全部溶液和固相一起转移，不模拟过滤、分层或局部混合。</p><label>目标容器<select id="transfer-target"></select></label><div class="dialog-buttons"><button value="cancel">取消</button><button value="confirm" class="primary">确认转移</button></div></form></dialog>
+<script type="module" src="./app.js"></script>
+</body></html>
