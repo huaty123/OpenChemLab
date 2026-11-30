@@ -1,54 +1,28 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#183e43"><title>OpenChemLab · 开放化学实验室</title>
-<link rel="stylesheet" href="./style.css">
-</head>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#163d42"><title>OpenChemLab · 开放化学实验室</title><link rel="stylesheet" href="./style.css"></head>
 <body>
-<header class="top"><a class="brand" href="./"><span class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M15 6h10m-7 0v12L8 32q-2 3 3 3h18q5 0 3-3L22 18V6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 27q8-3 16 0l4 6H8z" fill="#65c7b0"/><circle cx="23" cy="23" r="2" fill="#eac17c"/></svg></span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="top-center"><span class="version">V0.3 · 仪器自由交互</span><span class="top-model">25 °C / 多相平衡</span></div><div class="top-actions"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="export">导出</button><button id="import">导入</button><button id="reset" class="outline-light">新建</button></div></header>
+<header class="top"><a class="brand" href="./"><span class="brandmark">⌬</span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="release">v0.3.1 <span>易用性与规范更新</span></div><div class="top-buttons"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="menu-btn" aria-expanded="false">☰ <span>更多</span></button><div id="menu" hidden><button id="reset">新建实验</button><button id="export">导出存档</button><button id="import">导入存档</button><button id="safety">实验规范</button></div></div></header>
 <main class="layout">
-<aside class="left panel">
-  <div class="panel-title"><span class="eyebrow">01 / REAGENTS</span><h2>试剂与实验</h2><p>选择试剂，或拖入实验容器。</p></div>
-  <div class="search"><input id="search" placeholder="搜索化学式 / 中文名" aria-label="搜索试剂"></div>
-  <div id="categories" class="tabs" aria-label="试剂分类"></div>
-  <div id="reagents" class="reagents"></div>
-  <details class="presets" open><summary>探索实验 <span>08</span></summary><div id="presets"></div></details>
+<aside class="library">
+<div class="side-head"><h2>实验资源</h2><span class="tiny">选择或拖入台面</span></div>
+<div class="library-tabs"><button data-lib="reagents" class="active">药品</button><button data-lib="tools">器材</button><button data-lib="presets">实验</button></div>
+<div id="library-content"></div>
+<div class="library-foot"><button id="guided">开始：规范滴定</button><small>初次使用推荐从这里开始。</small></div>
 </aside>
-<section class="center">
-  <div class="workspace-head"><div><span class="eyebrow">02 / WORKBENCH</span><h1>自由实验台</h1><p id="experiment-caption">建立自己的水溶液体系。</p></div><div class="status" id="status"><i></i> 就绪</div></div>
-  <div class="toolbar"><button id="add-beaker">＋ 烧杯</button><button id="add-flask">＋ 锥形瓶</button><button id="add-tube">＋ 试管</button><button id="stir">搅拌</button><button id="tilt-mode">手动倾倒</button><button id="transfer">转移全部体系</button><button id="empty">清空容器</button><button id="remove" title="删除当前容器">删除</button></div>
-  <div id="bench" class="bench" aria-label="实验工作区"><div class="bench-tag">LAB / 01 <span>拖动器材 · 点击选中</span></div><div id="vessels"></div><div id="instruments"></div><canvas id="effects" aria-hidden="true"></canvas><div id="motion-label" aria-live="polite"></div><div class="bench-foot">视觉效果为示意 · 器材连接 · 液流 · 相变动画均为示意</div></div>
-  <section class="tool-dock">
-      <div class="tool-head"><div><span class="eyebrow">03 / INSTRUMENTS</span><h3>独立实验仪器</h3></div><small>添加 → 拖到容器口连接 → 操作</small></div>
-      <div class="tool-palette" id="tool-palette"><button data-new-tool="dropper">＋ 滴管</button><button data-new-tool="burette">＋ 滴定管</button><button data-new-tool="stand">＋ 铁架台</button><button data-new-tool="funnel">＋ 漏斗</button><button data-new-tool="gasline">＋ 导气管</button></div>
-      <div id="tool-config" hidden>
-        <div class="tool-select-row"><strong id="tool-name">仪器</strong><select id="tool-target" aria-label="连接容器"><option value="">未连接</option></select><button id="detach-tool">断开</button><button id="remove-tool">移除</button></div>
-        <div id="liquid-tool" hidden>
-          <div class="tool-fields"><label>储备液<select id="tool-reagent"></select></label><label>浓度 / mol·L⁻¹<input id="tool-m" type="number" min="0.000001" max=".5" step=".005" value=".05"></label><label>装液量 / mL<input id="tool-fill-volume" type="number" min=".01" max="50" step=".5" value="10"></label><button id="fill-tool">装入</button></div>
-          <div class="instrument-meter"><div><small>剩余</small><strong id="tool-left">0.00 mL</strong></div><div><small>累计滴加</small><strong id="tool-used">0.00 mL</strong></div><div class="tool-gauge"><i id="tool-fill-bar"></i></div></div>
-          <div class="tool-fields"><label>每步 / mL<input id="tool-step" type="number" min=".01" max="5" step=".05" value=".1"></label><label>连续步数<input id="tool-count" type="number" min="1" max="100" step="1" value="10"></label><button id="one-drop" class="primary">滴加一步</button><button id="auto-drop" class="primary">连续滴加</button><button id="stop-drop">停止</button></div>
-        </div>
-        <div id="filter-tool" hidden><div class="tool-fields"><label>待过滤来源<select id="filter-source"></select></label><button id="do-filter" class="primary">开始过滤</button></div><div id="filter-residue" class="tool-readout"></div></div>
-        <div id="gas-tool" hidden><div class="tool-fields"><label>本次排出气相比例<select id="vent-fraction"><option value=".25">25%</option><option value=".5">50%</option><option value="1" selected>100%</option></select></label><button id="do-vent" class="primary">排气一次</button></div><div class="tool-readout" id="gas-readout"></div></div>
-        <p id="tool-help" class="tool-readout"></p>
-      </div>
-    </section>
-    <section id="tilt-panel" class="tool-dock tilt-dock" hidden><div class="tool-head"><div><span class="eyebrow">MANUAL POUR</span><h3>手动倾倒</h3></div><button id="cancel-tilt">结束</button></div><div class="tool-fields"><label>接收容器<select id="tilt-target"></select></label><label>倾斜角度 <span id="tilt-value">0°</span><input id="tilt-angle" type="range" min="0" max="105" value="0"></label><label>本次转移 / mL<input id="tilt-volume" type="number" min=".01" step=".5" value="5"></label><button id="align-pour">对准瓶口</button><button id="manual-pour" class="primary">倾倒</button></div><p id="tilt-hint" class="tool-readout">拖动角度手柄或滑块，调整源容器倾斜；对准接收容器后倾倒。按均匀悬浊液近似转移。</p></section>
-    <div class="dose-card"><div class="dose-head"><div><span class="eyebrow">ADD SOLUTION</span><h3 id="chosen-reagent">选择试剂</h3></div><span class="target" id="target">未选容器</span></div><div class="dose-fields"><label>储备液浓度 (mol/L)<input id="molarity" type="number" min="0.000001" max="0.5" step="0.005" value="0.05"></label><label>添加体积 (mL)<input id="amount" type="number" min="0.01" max="250" step="0.5" value="5"></label><button id="add-dose" class="primary">倾倒加入</button><button id="drop-dose" class="secondary">逐滴加入</button></div><div class="dose-note" id="dose-note">储备液视为已完全溶解；快捷逐滴按总剂量求平衡；独立滴管/滴定管按每步重新求解。</div>
-    <div class="model-controls"><label>活动容器的活度模型<select id="activity"><option value="davies">Davies 活度近似</option><option value="ideal">理想溶液</option></select></label><label>气相边界<select id="gas-mode"><option value="no">封闭液相（无气相）</option><option value="yes">虚拟 100 mL CO₂ 气相</option></select></label><label>动画速度<select id="motion-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="0">关闭</option></select></label></div></div>
-  <div class="bottom-grid"><section class="subpanel"><div class="small-heading"><h3>实验记录</h3><span id="log-count">0 次操作</span></div><div id="log" class="log"></div></section><section class="subpanel"><div class="small-heading"><h3>pH 变化</h3><span>按试剂记录前缀计算</span></div><div id="chart" class="chart"></div></section></div>
+<section class="main">
+<div class="bench-head"><div><h1 id="lab-title">自由实验台</h1><p id="lab-hint">点击左侧药品，选择台面容器。</p></div><span class="ready" id="status">● 就绪</span></div>
+<div class="bench-card"><div class="bench-toolbar"><div><span class="bench-label">LAB / 01</span><span id="bench-caption">拖动仪器 · 点击选中</span></div><button id="stop" class="quiet" disabled>■ 停止连续操作</button></div>
+<div id="stage"><canvas id="bench" tabindex="0" aria-label="虚拟实验台，可拖动容器和仪器；下方有等效操作控件"></canvas><div id="motion-label" hidden></div><div id="drag-label" hidden></div></div>
+<div class="bench-footer"><div id="object-list" aria-label="选择台面器材"></div><button id="fit-bench" title="重新排布容器及装置">重新排布</button></div></div>
+<section id="context" class="context" aria-label="当前操作"></section>
+<div class="hint-line"><span>ⓘ 动画呈现模型过渡，不等于实测反应速度。</span><button id="advanced-toggle">高级设置</button></div>
+<section id="advanced" hidden class="context advanced"><div class="advanced-grid"><label>活度模型<select id="activity"><option value="davies">Davies 近似</option><option value="ideal">理想溶液</option></select></label><label>气相模型<select id="gas-mode"><option value="no">封闭液相</option><option value="yes">虚拟 CO₂ 气相</option></select></label><label>动画速度<select id="motion-speed"><option value="0">关闭</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option></select></label></div><p class="muted">气相为教学计算边界，不表示实际密闭玻璃装置。模型仅支持有限物种、25 ℃。</p><div class="small-actions"><button id="gas-vent">虚拟排气一次</button><button id="clear-vessel">转入分类废液</button></div><details><summary>化学方程式配平</summary><textarea id="equation" placeholder="Fe2O3 + CO -> Fe + CO2"></textarea><button id="balance">配平</button><div id="balance-result" class="muted"></div></details></section>
 </section>
-<aside class="right panel"><div class="panel-title"><span class="eyebrow">04 / ANALYSIS</span><h2>体系分析</h2><p id="inspector-title">选择实验容器</p></div>
-  <div id="stats" class="stats"></div>
-  <div class="inspector-tabs"><button data-tab="species" class="active">物种</button><button data-tab="phases">固相 / 气相</button><button data-tab="principle">实验原理</button></div>
-  <div id="analysis" class="analysis"></div>
-  <div id="warnings" class="warnings"></div>
-  <details class="balancer"><summary>化学方程式配平</summary><p>输入已知反应物与生成物；离子电荷用 ^2+、^- 表示。配平不等同于预测反应。</p><textarea id="equation" rows="3" placeholder="例如 Fe2O3 + CO -> Fe + CO2"></textarea><button id="balance" class="primary">自动配平</button><div id="balance-result" role="status"></div></details>
+<aside class="inspector"><div class="side-head"><h2>实验结果</h2><span class="tiny" id="inspector-title">烧杯</span></div><div id="metrics" class="metrics"></div><div id="observation" class="observation"></div>
+<div class="analysis-tabs"><button data-tab="species" class="active">物种</button><button data-tab="phases">固相 / 气相</button><button data-tab="log">记录</button></div><div id="analysis"></div>
+<details class="analysis-extra"><summary>pH 曲线</summary><div id="chart"></div></details><details class="analysis-extra"><summary>计算依据与模型边界</summary><div id="warnings"></div></details><details class="analysis-extra"><summary>废液与滤渣台账</summary><div id="waste"></div></details>
 </aside>
-</main>
-<footer><span>OpenChemLab / 科学计算驱动的开放实验台</span><span>模型边界：25 °C 平衡近似 · 动画非反应动力学</span></footer>
-<div id="toast" role="status" aria-live="polite"></div><input type="file" id="file" accept=".json,application/json" hidden>
-<dialog id="transfer-dialog"><form method="dialog"><h2>转移全部体系</h2><p>源容器的全部液相与固相一起转移，不模拟过滤、分层或局部混合。虚拟气相启用时暂不支持转移。</p><label>目标容器<select id="transfer-target"></select></label><div class="dialog-buttons"><button value="cancel">取消</button><button value="confirm" class="primary">确认转移</button></div></form></dialog>
-<script type="module" src="./app.js"></script>
-</body></html>
+</main><footer><span>OpenChemLab · 教学仿真 / 原创图形</span><span>请勿将模拟结果用于实际实验安全判断。</span></footer>
+<div id="toast" role="status" aria-live="polite" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
+<dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-text"></p><div class="dialog-actions"><button value="cancel">取消</button><button class="primary" value="ok">确认</button></div></form></dialog>
+<dialog id="safety-dialog"><form method="dialog"><h2>实验规范与模型边界</h2><p>本网页是教学模型，不是实际实验操作许可。实际实验遵循教师、机构 SOP、SDS 和风险评估；佩戴适当护目镜等防护装备。</p><ul><li>明确标识试剂；先取少量至工作容器，不将剩余试剂倒回原瓶。禁止口吸移液。</li><li>滴定管应固定、清洁并用待用液润洗，装液后移开加液漏斗、排除尖端气泡、平视读数，接近终点减小滴加量。</li><li>重力过滤须稳定支撑漏斗、正确放置并润湿滤纸；沿玻璃棒缓慢引流。废液和滤渣分类收集，不倒回储备液。</li><li>酸碱稀释、气体处理以及加热等真实实验须独立安全评估；本版不模拟浓酸稀释热、压力安全或真实气路。</li></ul><p>依据 ACS 滴定技术与大学实验室安全规范，当前仅实现其中与已支持器材有关的虚拟约束。</p><div class="dialog-actions"><button value="ok" class="primary">了解</button></div></form></dialog>
+<script type="module" src="./app.js"></script></body></html>

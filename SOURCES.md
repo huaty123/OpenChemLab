@@ -41,3 +41,19 @@
   https://water.usgs.gov/water-resources/software/PHREEQC/documentation/phreeqc3-html/phreeqc3-50.htm
 
 新数据是有限的教学模型选取，不是统一标准数据库的完整导入；仍须独立数值交叉验证。
+
+
+## v0.3.1 操作规范参考（教学约束，不是完整 SOP）
+
+- ACS, Know Your Lab Techniques: Titration: https://inchemistry.acs.org/college-life/titration.html
+  固定滴定管、移去加液漏斗、排除尖端气泡、初始读数和定量滴定技巧。
+- University of Texas at Arlington, Department of Chemistry and Biochemistry, Lab Safety:
+  https://www.uta.edu/academics/schools-colleges/science/departments/chemistry/department-info/safety
+  禁止口吸、适当防护、试剂混合顺序、安全培训。
+- Duke University, Chemistry Safety Manual: https://chem.duke.edu/about/safety-manual
+  试剂标签、防护、禁止口吸及正确稀释原则。
+- University of Arkansas Little Rock, Chemistry LibreTexts, Burettes:
+  https://chem.libretexts.org/Courses/University_of_Arkansas_Little_Rock/000%3AChem_1403L_General_Chemistry_Lab/00%3A_General_Information/0.1%3A_Laboratory_Techniques/04%3A_Burette
+  液面读数与滴定管操作。
+
+程序中的虚拟清洗、润洗、排尖端气泡、润湿水用量是软件物料账假设，并非这些来源推荐的实际操作剂量。具体实验必须遵循所在实验室的 SOP、SDS 及指导人员要求。
