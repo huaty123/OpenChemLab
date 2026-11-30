@@ -2,6 +2,7 @@ import {reagents,byReagent,presets,solids,species,components} from './chemistry/
 import {solve,inventory} from './chemistry/equilibrium.js';
 import {splitMixture,filterMixture,ventMixture} from './chemistry/operations.js';
 import {balance} from './chemistry/balance.js';
+import {POWDERS,powderBy,DRY_NAMES,DRY_CAP,DISH_MG,mgFromG,makeDry,validateDry,sampleSolid,spoonToDish,placeDish,tareDish,balanceReading,recordMass,powderTotals,dissolveSolid} from './chemistry/dry.js';
 import {clientToScene,chooseDropTarget} from './chemistry/interaction.js';
 import {CAMERA_LIMITS,BOTTLE_PROFILE,bottleRetention,clampCamera,worldToScreen,screenToWorld,zoomCamera,panCamera,pourAllowed,pourRate,advanceHandPour,dispensedAmount} from './chemistry/scene.js';
 import {SOP,TOOL_CAPACITY,stepName,currentStep,preparationAllowed,advancePrep,canDeliver,canFilter,buretteReading} from './chemistry/workflow.js';
@@ -19,8 +20,8 @@ const fmt=(x,n=2)=>Number.isFinite(x)?x.toFixed(n):'—';
 const sci=x=>Number.isFinite(x)?x.toExponential(3):'—';
 const newV=(type='beaker',x=.50,y=.89)=>({id:id(),type,x,y,doses:[],activity:'davies',gas:false,history:[]});
 const newT=(kind,target=null)=>({id:id(),kind,target,x:.2,y:.42,reagent:'NaOH',m:.05,left:0,used:0,step:0,initial:null,residue:[]});
-function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
-const storageKey='openchemlab-v040';
+function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],dry:[],selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
+const storageKey='openchemlab-v050';
 function normalize(raw){
   const s=copy(raw);
   if(!s||!Array.isArray(s.vessels)||s.vessels.length<1||s.vessels.length>6)throw Error('容器数量不正确');
@@ -69,6 +70,7 @@ function normalize(raw){
     if(!b||!/^\w{1,24}$/.test(b.id)||bids.has(b.id)||!Object.hasOwn(byReagent,b.reagent)||![b.x,b.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1)||!Number.isFinite(b.m)||b.m<0||b.m>.5||!Number.isFinite(b.left)||b.left<0||b.left>50)throw Error('药品瓶记录无效');
     bids.add(b.id);b.capped=b.capped!==false;
   }
+  s.dry=validateDry(s.dry??[]);
   s.log=Array.isArray(s.log)?s.log.filter(x=>typeof x==='string').map(x=>x.slice(0,240)).slice(-200):[];
   s.waste=Array.isArray(s.waste)?s.waste.filter(w=>w&&typeof w.label==='string'&&Number.isFinite(w.ml)&&w.ml>=0&&w.ml<=1000&&w.totals&&typeof w.totals==='object'&&Object.entries(w.totals).every(([k,n])=>Object.hasOwn(components,k)&&Number.isFinite(n)&&n>=0)).slice(-500):[];
   s.vented=Number.isFinite(s.vented)&&s.vented>=0?s.vented:0;
@@ -77,7 +79,7 @@ function normalize(raw){
   return s;
 }
 let state=fresh(),migration=false;
-try{for(const key of [storageKey,'openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
+try{for(const key of [storageKey,'openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
 let selection={kind:'v',id:state.selected},chosen='HCl',lib='reagents',tab='species',mode='add';
 let undo=[],redo=[],draft={},draftKey='',resultCache=new Map(),requests=new Map(),serial=0,worker=null;
 let motion=null,sequence=null,raf=0,drag=null,libDrag=null,hover=null,view=null;
@@ -88,6 +90,13 @@ const tBy=x=>state.tools.find(t=>t.id===x);
 const bBy=x=>state.bottles.find(b=>b.id===x);
 const bName=b=>byReagent[b.reagent].label+' 工作液';
 const selectedB=()=>selection.kind==='b'?bBy(selection.id):null;
+const dryBy=x=>state.dry.find(d=>d.id===x);
+const dryKind=k=>state.dry.find(d=>d.kind===k);
+const selectedDry=()=>selection.kind==='d'?dryBy(selection.id):null;
+const dryName=d=>d.kind==='jar'?powderBy[d.reagent].label+' 固体':DRY_NAMES[d.kind];
+const grams=n=>fmt(n/1000,3)+' g';
+let dryDraft={jar:'',g:'.250',v:''};
+
 const selectedV=()=>vBy(selection.kind==='v'?selection.id:tBy(selection.id)?.target)||vBy(state.selected)||state.vessels[0];
 const selectedT=()=>selection.kind==='t'?tBy(selection.id):null;
 const vName=v=>`${V_NAMES[v.type]} ${String(state.vessels.indexOf(v)+1).padStart(2,'0')}`;
@@ -145,7 +154,7 @@ function compute(){
 function stopSequence(){if(sequence){clearTimeout(sequence.timer);sequence=null;refresh(false);}}
 function stopMotion(){motion=null;$('motion-label').hidden=true;schedulePaint();}
 function repairSelection(){
-  if(selection.kind==='t'&&!tBy(selection.id)||selection.kind==='v'&&!vBy(selection.id)||selection.kind==='b'&&!bBy(selection.id)){selection={kind:'v',id:state.selected};mode='add';}
+  if(selection.kind==='t'&&!tBy(selection.id)||selection.kind==='v'&&!vBy(selection.id)||selection.kind==='b'&&!bBy(selection.id)||selection.kind==='d'&&!dryBy(selection.id)){selection={kind:'v',id:state.selected};mode='add';}
   if(!vBy(state.selected))state.selected=state.vessels[0].id;
 }
 function commit(fn,msg,animate=null){
@@ -159,6 +168,7 @@ function restore(dir){
   const src=dir==='undo'?undo:redo,dst=dir==='undo'?redo:undo;if(!src.length)return;
   dst.push(copy(state));state=src.pop();repairSelection();compute();save();refresh(true);schedulePaint();
 }
+function selectDry(d){if(!d||hand)return;closeQuick();selection={kind:'d',id:d.id};mode='dry';if(d.kind==='jar')dryDraft.jar=d.id;refresh(true);schedulePaint();}
 function selectV(v,keepMode=false){if(!v||hand)return;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
 function selectT(t){if(!t||hand)return;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
 function selectR(r,v=selectedV()){if(!r||!v)return;chosen=r.id;selectV(v);renderLibrary(false);if(innerWidth<=600)$('context').scrollIntoView({block:'nearest',behavior:'auto'});}
@@ -446,6 +456,12 @@ function paintVessel(v,g,visual,angle=0,ghost=false){
         ctx.beginPath();ctx.arc(cx,cy,(1.1+i%3*.55)*s,0,Math.PI*2);ctx.fillStyle=q.color;ctx.globalAlpha=.95;ctx.fill();ctx.strokeStyle='#8d9c94';ctx.lineWidth=.35*s;ctx.stroke();ctx.globalAlpha=1;
       }
     }
+    if(motion?.type==='solid-add'&&motion.v===v.id&&visual.p>.30&&visual.p<.89){
+      const progress=clamp((visual.p-.30)/.59),p=powderBy[motion.powder];
+      for(let i=0;i<17;i++){const k=(progress*1.7+i/17)%1,xx=x+Math.sin(i*2.4+progress)*shape.half*s*.55,yy=fy+(maxY-fy-3*s)*k;
+        ctx.globalAlpha=(1-progress)*.8;ctx.beginPath();ctx.arc(xx,yy,(1.8+i%3*.5)*s,0,Math.PI*2);ctx.fillStyle=p.color;ctx.fill();ctx.strokeStyle='#94a89a';ctx.lineWidth=.5*s;ctx.stroke();ctx.globalAlpha=1;
+      }
+    }
     if(visual.gas>1e-8&&visual.p>.35&&visual.p<1){
       const pp=clamp((visual.p-.35)/.65),n=Math.min(20,Math.max(4,Math.round(Math.sqrt(visual.gas)*930)));
       for(let i=0;i<n;i++){const t=(pp*2.2+i*.17)%1,cx=x+((i*19%70)-35)*s+Math.sin(t*8+i)*2*s,cy=maxY-4*s-(maxY-fy-6*s)*t;
@@ -674,6 +690,122 @@ function drawEffects(m,p,pose,poseMouth){
     text(ctx,'CO₂ ↑',g.x+55*s,g.mouthY-15-p*30*s,12*s,'#558b84');
   }
 }
+
+function dryGeo(d,ignoreMount=false){
+  const {w,h}=view,s=Math.min(view.s,Math.max(.47,w/690));
+  const dims={jar:[76,102],spoon:[115,24],dish:[88,24],balance:[144,80],rod:[110,20]};
+  const [ww,hh]=dims[d.kind];
+  if(d.kind==='dish'&&!ignoreMount&&!(drag?.kind==='d'&&drag.id===d.id&&drag.moved)){
+    const b=dryKind('balance');
+    if(b?.plate===d.id){const g=dryGeo(b);return {x:g.x,y:g.y-64*s,s,w:ww*s,h:hh*s,mounted:true};}
+  }
+  return {x:clamp(d.x*w,ww*s/2+6,w-ww*s/2-6),y:clamp(d.y*h,Math.min(Math.max(hh*s+8,h*.46),h-48),h-48),s,w:ww*s,h:hh*s};
+}
+function paintPowder(c,p,x,y,rx,ry,amount){
+  if(!p||!amount)return;
+  c.save();c.translate(x,y);
+  c.beginPath();c.ellipse(0,0,rx,ry,0,0,Math.PI*2);c.fillStyle=p.color;c.fill();
+  c.strokeStyle='#92a79e';c.lineWidth=.6;c.stroke();
+  const n=Math.min(28,Math.max(5,Math.round(amount/30)));
+  for(let i=0;i<n;i++){
+    const a=i*2.39996,r=Math.sqrt((i+.5)/n),xx=Math.cos(a)*r*rx*.91,yy=Math.sin(a)*r*ry*.88;
+    polygon(c,[[xx-1.7,yy],[xx,yy-1.6],[xx+2,yy-.5],[xx+.8,yy+1.6]]);
+    c.fillStyle=i%3===0?'#ffffff':p.color;c.fill();c.strokeStyle='#92aaa060';c.lineWidth=.55;c.stroke();
+  }
+  c.restore();
+}
+function paintDry(d,g,pose={}){
+  const c=ctx,{x,y,s}=g,p=powderBy[d.reagent],active=selection.kind==='d'&&selection.id===d.id;
+  c.save();c.translate(x,y);c.scale(s,s);
+  if(!pose.moving&&!g.mounted){
+    c.beginPath();c.ellipse(0,3,g.w/s*.43,3.5,0,0,Math.PI*2);c.fillStyle='#375e5120';c.fill();
+  }
+  if(active&&!pose.moving){
+    rr(c,-g.w/s/2-5,-g.h/s-5,g.w/s+10,g.h/s+12,7);c.strokeStyle='#54a68e';c.lineWidth=1.2;c.setLineDash([4,4]);c.stroke();c.setLineDash([]);
+  }
+  if(pose.angle)c.rotate(pose.angle*Math.PI/180);
+  const glass=c.createLinearGradient(-35,0,35,0);glass.addColorStop(0,'#bdd6cf');glass.addColorStop(.24,'#fafff8');glass.addColorStop(.68,'#e3efea');glass.addColorStop(1,'#9fbfb6');
+  if(d.kind==='jar'){
+    const shape=[[-28,-91],[28,-91],[28,-78],[34,-70],[34,-7],[29,0],[-29,0],[-34,-7],[-34,-70],[-28,-78]];
+    polygon(c,shape);c.fillStyle=glass;c.fill();c.strokeStyle='#779b90';c.lineWidth=1.4;c.stroke();
+    c.save();polygon(c,shape);c.clip();if(d.mg){c.fillStyle=p.color;c.fillRect(-33,-5-52*d.mg/10000,66,52*d.mg/10000);paintPowder(c,p,0,-5-52*d.mg/10000,32,4,d.mg);}
+    c.restore();
+    c.beginPath();c.ellipse(0,-91,28,4,0,0,Math.PI*2);c.fillStyle=d.capped?'#64887b':'#a4c5bb';c.fill();c.strokeStyle='#6b9587';c.stroke();
+    if(d.capped){rr(c,-31,-102,62,13,3);c.fillStyle='#54786b';c.fill();for(let i=-26;i<=26;i+=5)line(c,[[i,-99],[i,-91]],'#91b2a2',.7);}
+    else{c.beginPath();c.ellipse(0,-91,23,2.6,0,0,Math.PI*2);c.fillStyle='#587c71';c.fill();
+      rr(c,40,-4,42,7,3);c.fillStyle='#f1eed9';c.fill();rr(c,45,-13,32,11,2);c.fillStyle='#62877a';c.fill();c.beginPath();c.ellipse(61,-13,14,3,0,0,Math.PI*2);c.fillStyle='#c4d9c8';c.fill();c.strokeStyle='#759b8a';c.stroke();}
+    rr(c,-31,-65,62,37,4);c.fillStyle='#fffdf1';c.fill();c.strokeStyle='#c7d8cb';c.stroke();
+    text(c,p.label,0,-53,p.label.length>9?8:11,'#2f5e52','center','700');text(c,p.name,0,-39,9,'#527669');
+    line(c,[[-27,-74],[-27,-69]],'#ffffff',2);line(c,[[-27,-24],[-27,-9]],'#ffffff',2);
+  }else if(d.kind==='spoon'){
+    const metal=c.createLinearGradient(0,-18,0,-4);metal.addColorStop(0,'#edf2eb');metal.addColorStop(.5,'#c2d1ca');metal.addColorStop(1,'#87a59a');
+    rr(c,-56,-15,91,9,4);c.fillStyle=metal;c.fill();c.strokeStyle='#78958c';c.lineWidth=1.2;c.stroke();
+    c.beginPath();c.ellipse(41,-11,16,9,0,0,Math.PI*2);c.fillStyle='#a8bdb4';c.fill();c.strokeStyle='#6f9286';c.stroke();
+    c.beginPath();c.ellipse(41,-12,13,6,0,0,Math.PI*2);c.fillStyle='#d4e1da';c.fill();
+    paintPowder(c,p,41,-14,11,4,d.mg);
+  }else if(d.kind==='dish'){
+    c.beginPath();c.ellipse(0,-14,44,11,0,0,Math.PI*2);c.fillStyle='#fbfcf5';c.fill();c.strokeStyle='#8aa69b';c.lineWidth=1.2;c.stroke();
+    paintPowder(c,p,0,-14,Math.min(37,10+Math.sqrt(d.mg/3000)*27),Math.min(8,2+Math.sqrt(d.mg/3000)*6),d.mg);
+    c.beginPath();c.moveTo(-44,-14);c.quadraticCurveTo(-37,0,0,0);c.quadraticCurveTo(37,0,44,-14);c.quadraticCurveTo(0,-4,-44,-14);
+    c.fillStyle='#dce9e2d0';c.fill();c.strokeStyle='#90ada0';c.stroke();
+  }else if(d.kind==='balance'){
+    rr(c,-71,-45,142,45,8);c.fillStyle='#416b61';c.fill();c.strokeStyle='#31554b';c.stroke();
+    polygon(c,[[-71,-44],[-56,-64],[56,-64],[71,-44]]);c.fillStyle='#cadad0';c.fill();c.strokeStyle='#8aab9a';c.stroke();
+    c.beginPath();c.ellipse(0,-62,46,10,0,0,Math.PI*2);c.fillStyle='#bacbc1';c.fill();c.strokeStyle='#7a998b';c.stroke();
+    c.beginPath();c.ellipse(0,-64,45,9,0,0,Math.PI*2);c.fillStyle='#e3ebe3';c.fill();c.strokeStyle='#8eaa9a';c.stroke();
+    rr(c,-56,-33,80,24,4);c.fillStyle='#cde6cc';c.fill();c.strokeStyle='#224e44';c.stroke();
+    text(c,((balanceReading(d,dryBy(d.plate))-(motion?.type==='weigh-transfer'&&motion.dryTo===d.plate&&pose.progress<.50?motion.mass:0))/1000).toFixed(3),-19,-21,16,'#254b40','center','700');text(c,'g',18,-21,9,'#355f4d');
+    rr(c,33,-31,25,19,4);c.fillStyle='#eff3e7';c.fill();text(c,'TARE',45.5,-21,7.5,'#446d5e','center','700');
+  }else if(d.kind==='rod'){
+    line(c,[[-52,-7],[52,-16]],'#83aaa2',6);
+    line(c,[[-51,-8],[51,-17]],'#e7f4eb',3.4);
+    line(c,[[-48,-9],[48,-17]],'#ffffff',1.1);
+    if(d.dirty){c.beginPath();c.ellipse(50,-14,3,2,0,0,Math.PI*2);c.fillStyle='#8fc4c8';c.fill();}
+  }
+  c.restore();
+  if(!pose.moving&&!g.mounted){
+    text(c,dryName(d),x,y+13*s,10*s,'#325e52','center','650');
+    const info=d.kind==='jar'||d.kind==='spoon'||d.kind==='dish'?grams(d.mg):d.kind==='balance'?(d.tare?'已去皮':'未去皮'):d.dirty?'待清洁':'洁净';
+    text(c,info,x,y+25*s,9*s,'#69887c');
+  }
+}
+function dryTarget(q,kind,skip){
+  const choices=state.dry.filter(d=>d.kind===kind&&d.id!==skip).map(d=>{const g=dryGeo(d);return {id:d.id,x:g.x-g.w/2-5,y:g.y-g.h-9,w:g.w+10,h:g.h+23};});
+  const hit=chooseDropTarget(q,choices,21/camera.z);return hit?dryBy(hit.id):null;
+}
+function paintDryMotion(p){
+  const m=motion;if(!m?.dryFrom)return;
+  const src=dryBy(m.dryFrom),v=vBy(m.v);if(!src)return;
+  const g=dryGeo(src,true),s=g.s,other=dryBy(m.dryTo);
+  const dst=other?dryGeo(other):v&&vGeom(v);if(!dst)return;
+  const lift=ease(p/.26)*(1-ease((p-.74)/.26));
+  let tx,ty,tipX,tipY,angle=0;
+  if(m.type==='scoop'){
+    tipX=dst.x;tipY=dst.y-92*dst.s+2;
+    tx=tipX-41*s;ty=tipY+11*s;
+  }else if(m.type==='weigh-transfer'){
+    tipX=dst.x;tipY=dst.y-17*dst.s;
+    tx=tipX-41*s;ty=tipY-18*s;angle=12*lift;
+  }else if(m.type==='solid-add'){
+    tipX=dst.x;tipY=dst.mouthY+5*dst.s;
+    const side=dst.x>view.w*.53?-1:1;
+    tx=tipX+side*32*s;ty=tipY-37*s;angle=-side*26*lift;
+  }else return;
+  const x=g.x+(tx-g.x)*lift,y=g.y+(ty-g.y)*lift;
+  const temp={...src,reagent:m.powder,mg:m.type==='scoop'?(p>.43?src.mg:src.mg-m.mass):(p<.45?m.mass:0)};
+  paintDry(temp,{...g,x,y},{moving:true,angle});
+  if(m.type!=='scoop'&&p>.30&&p<.74){
+    const q=clamp((p-.30)/.44),rad=angle*Math.PI/180;
+    // Particles originate at the actual bowl/lip of the moving implement.
+    const ax=src.kind==='spoon'?41:Math.sign(angle||1)*40,ay=src.kind==='spoon'?-12:-12;
+    const mx=x+(ax*Math.cos(rad)-ay*Math.sin(rad))*s,my=y+(ax*Math.sin(rad)+ay*Math.cos(rad))*s;
+    for(let i=0;i<12;i++){
+      const k=(q*2+i/12)%1,xx=mx+(tipX-mx)*k+Math.sin(i*3)*2*s*k,yy=my+(tipY-my)*k*k;
+      ctx.globalAlpha=Math.sin(Math.PI*k)*.9;ctx.fillStyle=powderBy[m.powder].color;
+      ctx.beginPath();ctx.arc(xx,yy,(1.3+i%3*.48)*s,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#8b9d91';ctx.lineWidth=.5*s;ctx.stroke();ctx.globalAlpha=1;
+    }
+  }
+}
 function renderCanvas(now=performance.now()){
   if(!view)measure();
   const {w,h,d,s}=view;ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
@@ -713,6 +845,14 @@ function renderCanvas(now=performance.now()){
     if(hand?.b===b.id||motion?.bottle===b.id&&(motion.type==='settle'?p<.3:p<1))continue;
     const g=bottleGeo(b);paintStock(b,g);boxes.push({kind:'b',id:b.id,x:g.x-34*s,y:g.y-102*s,w:68*s,h:132*s,geo:g});paintPourGrip(b,g);
   }
+  for(const d of [...state.dry].sort((a,b)=>(a.kind==='balance'?-1:a.kind==='dish'?1:0)-(b.kind==='balance'?-1:b.kind==='dish'?1:0))){
+    if(motion?.dryFrom===d.id||motion?.rod===d.id)continue;
+    const g=dryGeo(d);
+    const visual=motion?.type==='weigh-transfer'&&motion.dryTo===d.id&&p<.50?{...d,mg:d.mg-motion.mass}:d;
+    paintDry(visual,g,{progress:p});
+    boxes.push({kind:'d',id:d.id,x:g.x-g.w/2-5,y:g.y-g.h-5,w:g.w+10,h:g.h+15,geo:g});
+  }
+  paintDryMotion(p);
   if(prepWaste){
     const v=vBy(motion.v),g=vGeom(v),t=tBy(motion.tool),a=toolGeo(t);
     const top=g.mouthY+8*s,base=g.y;
@@ -724,10 +864,10 @@ function renderCanvas(now=performance.now()){
   drawEffects(motion,p,pose,poseMouth);paintHand(now);ctx.restore();
   if(hand){$('motion-label').hidden=false;$('motion-label').textContent='倾斜 '+Math.round(hand.angle)+'° · '+fmt(hand.amount,2)+' mL';}
   if(motion){
-    const labels={settle:'混合与平衡计算',pour:'倾倒试剂',transfer:'沿玻璃棒转移',instrument:'滴加 · 逐步计算',filter:'重力过滤 · 理想近似',stir:'轻柔搅拌',prep:motion.caption||'准备仪器',vent:'虚拟气相排出'};
+    const labels={scoop:'药匙取样', 'weigh-transfer':'转移至称量皿', 'solid-add':'固体加入 · 溶解示意',settle:'混合与平衡计算',pour:'倾倒试剂',transfer:'沿玻璃棒转移',instrument:'滴加 · 逐步计算',filter:'重力过滤 · 理想近似',stir:'轻柔搅拌',prep:motion.caption||'准备仪器',vent:'虚拟气相排出'};
     const r=entry(vBy(motion.v)),old=motion.before;
     let label=motion.hold!==undefined?'正在重新求解':labels[motion.type]||'实验操作';
-    if(p>.48&&p<1&&r?.status==='ok'&&['pour','instrument','transfer','filter','settle'].includes(motion.type)){
+    if(p>.48&&p<1&&r?.status==='ok'&&['pour','instrument','transfer','filter','settle','solid-add'].includes(motion.type)){
       const delta=(r.gas?.[0]?.mol||0)-(old?.gas?.[0]?.mol||0);
       if(delta>1e-8)label='CO₂ 气相增加 · 示意';
       else if(r.solid.some(q=>q.mol>(old?.solid?.find(a=>a.id===q.id)?.mol||0)+1e-9))label='沉淀生成 · 示意';
@@ -764,9 +904,9 @@ function startDrag(e){
   if(e.button!==0)return;
   const q=pos(e),obj=hit(q.x,q.y);if(!obj)return;
   if(obj.kind==='grip'){e.preventDefault();if(startHand(e.pointerId,screenPos(e)))canvas.setPointerCapture?.(e.pointerId);return;}
-  if(obj.kind==='v')selectV(vBy(obj.id));else if(obj.kind==='b')selectB(bBy(obj.id));else selectT(tBy(obj.id));
+  if(obj.kind==='v')selectV(vBy(obj.id));else if(obj.kind==='b')selectB(bBy(obj.id));else if(obj.kind==='d')selectDry(dryBy(obj.id));else selectT(tBy(obj.id));
   if(busy())return;
-  const item=obj.kind==='v'?vBy(obj.id):obj.kind==='b'?bBy(obj.id):tBy(obj.id);
+  const item=obj.kind==='v'?vBy(obj.id):obj.kind==='b'?bBy(obj.id):obj.kind==='d'?dryBy(obj.id):tBy(obj.id);
   const gg=obj.geo;
   const capHit=obj.kind==='b'&&Math.abs(q.x-gg.x)<17*gg.s&&q.y>=gg.y-104*gg.s&&q.y<=gg.y-78*gg.s;
   const controlHit=obj.kind==='t'&&(item.kind==='burette'&&Math.abs(q.y-(gg.y-21*gg.s))<10*gg.s||item.kind==='dropper'&&Math.abs(q.y-(gg.y-92*gg.s))<15*gg.s);
@@ -778,9 +918,12 @@ function moveDrag(e){
   if(panning&&e.pointerId===panning.ptr){const p=screenPos(e);camera=panCamera(camera,p.x-panning.x,p.y-panning.y,view.w,view.h);panning.x=p.x;panning.y=p.y;positionQuick();schedulePaint();return;}
   if(!drag||e.pointerId!==drag.ptr)return;const q=pos(e),d=drag;
   if(Math.hypot(q.x-d.sx,q.y-d.sy)>5)d.moved=true;if(!d.moved)return;
-  const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):tBy(d.id);if(!obj)return;
+  const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):tBy(d.id);if(!obj)return;
   const x=q.x-d.dx,y=q.y-d.dy;
   obj.x=clamp(x/view.w);obj.y=clamp(y/view.h);
+  if(d.kind==='d'){
+    hover=dropV(q);$('drag-label').hidden=false;$('drag-label').textContent=dryDragHint(obj,q);
+  }
   if(d.kind==='b'){
     hover=dropV(q);$('drag-label').hidden=false;$('drag-label').textContent=hover?'松开：向 '+vName(hover)+' 加液':'松开：放置工作液瓶';
   }
@@ -801,7 +944,14 @@ function endDrag(e,cancel=false){
   if(!cancel&&Math.hypot(q.x-d.sx,q.y-d.sy)>5)d.moved=true;
   if(cancel){state=d.before;repairSelection();refresh(true);schedulePaint();return;}
   if(d.moved){
-    const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):tBy(d.id);
+    const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):tBy(d.id);
+    if(obj&&d.kind==='d'){
+      const original=d.before.dry.find(a=>a.id===obj.id);
+      obj.x=original.x;obj.y=original.y;
+      if(inStage(q)&&dropDry(obj,q)){schedulePaint();return;}
+      const balance=dryKind('balance');if(balance?.plate===obj.id){balance.plate=null;balance.tare=null;}
+      obj.x=clamp((q.x-d.dx)/view.w);obj.y=clamp((q.y-d.dy)/view.h);
+    }
     if(obj&&d.kind==='b'){
       const target=inStage(q)?dropV(q):null;
       if(target){const orig=d.before.bottles.find(b=>b.id===obj.id);Object.assign(obj,{x:orig.x,y:orig.y});selectV(target);openQuick(byReagent[obj.reagent],target,obj);return;}
@@ -813,8 +963,12 @@ function endDrag(e,cancel=false){
       const g=toolGeo(obj),v=nearV(g.x,g.y,obj.kind);
       if(v&&validConnection(obj,v)){obj.target=v.id;state.selected=v.id;}
     }
-    undo.push(d.before);undo=undo.slice(-80);redo=[];note('移动 '+(d.kind==='v'?vName(obj):d.kind==='b'?bName(obj):tName(obj))+(d.kind==='t'&&obj.target?' 并连接':''));
+    undo.push(d.before);undo=undo.slice(-80);redo=[];note('移动 '+(d.kind==='v'?vName(obj):d.kind==='b'?bName(obj):d.kind==='d'?dryName(obj):tName(obj))+(d.kind==='t'&&obj.target?' 并连接':''));
     save();refresh(true);
+  }else if(d.kind==='d'){
+    const item=dryBy(d.id),g=item&&dryGeo(item);
+    if(item?.kind==='jar'&&Math.abs(q.x-g.x)<34*g.s&&q.y<g.y-80*g.s)toggleDryCap(item);
+    else if(item?.kind==='balance'&&q.x>g.x+30*g.s&&q.y>g.y-36*g.s&&q.y<g.y-5*g.s)dryAct('tare');
   }else if(d.capHit){const b=bBy(d.id);if(b)toggleCap(b);}
   else if(d.controlHit){const t=tBy(d.id);if(t&&currentStep(t)==='run')deliver(t,Number(draft.step)||(t.kind==='dropper'?.05:.2));else toast('请先完成仪器准备步骤。');}
   schedulePaint();
@@ -902,7 +1056,7 @@ let contextHTML='';
 function renderContext(force=false){
   repairSelection();const v=selectedV(),t=selectedT();ensureDraft(v,t);
   const b=selectedB();
-  const next=b?stockContext(b):t?toolContext(t):vContext(v);
+  const next=selectedDry()?dryContext(selectedDry()):b?stockContext(b):t?toolContext(t):vContext(v);
   if(next===contextHTML&&!force)return;
   // Preserve keyboard focus and draft values across solver replies; no per-frame DOM changes.
   const a=document.activeElement,fieldKey=a?.closest('#context')?a.dataset.field:null;
@@ -932,7 +1086,8 @@ ctxEl.addEventListener('change',e=>{
 ctxEl.addEventListener('click',e=>{
   const btn=e.target.closest('[data-action]');if(!btn||btn.disabled)return;
   const a=btn.dataset.action,t=selectedT(),v=selectedV();
-  if(a==='stock-cap'){const b=selectedB();if(b)toggleCap(b);}
+  if(a.startsWith('dry-')){dryAct(a.slice(4));}
+  else if(a==='stock-cap'){const b=selectedB();if(b)toggleCap(b);}
   else if(a==='stock-pour'){const b=selectedB();if(b)openQuick(byReagent[b.reagent],v,b);}
   else if(a==='stock-remove'){const b=selectedB();if(b&&ensureFree())confirmBox('移除工作液瓶','剩余液体单独记为废液，不倒回原试剂瓶。',()=>commit(()=>{stashWaste(bName(b),b.reagent,b.left,b.m);state.bottles=state.bottles.filter(q=>q!==b);selection={kind:'v',id:state.selected};mode='add';},'移除 '+bName(b)));}
   else if(a==='add-dose')addDose(v,byReagent[chosen],Number(draft.ml),byReagent[chosen].id==='water'?0:Number(draft.m));
@@ -975,8 +1130,10 @@ function renderLibrary(force){
   if(lib==='reagents'){
     content.innerHTML=`<input class="search" id="search" placeholder="搜索药品 / 化学式" aria-label="搜索药品" value="${esc(libraryQuery)}"><div class="lib-grid" id="reagent-grid"></div>`;
     $('search').addEventListener('input',e=>{libraryQuery=e.target.value;renderReagentGrid();});renderReagentGrid();
+  }else if(lib==='powders'){
+    content.innerHTML='<div class="lib-grid">'+POWDERS.map(p=>`<button class="lib-item" data-powder="${p.id}">${dryIcon('jar',p)}<b>${p.label}</b><small>${p.name}</small></button>`).join('')+'</div><p class="dry-note">点击或拖出广口瓶。使用药匙与称量皿取样；仅支持指定稀溶液范围。</p>';
   }else if(lib==='tools'){
-    content.innerHTML='<div class="lib-grid">'+[...Object.keys(V_NAMES).map(k=>[k,V_NAMES[k],'v']),...['dropper','burette','stand','funnel'].map(k=>[k,T_NAMES[k],'t'])].map(([k,n,type])=>`<button class="lib-item" data-tool-kind="${k}" data-object="${type}">${iconFor(k)}<b>${n}</b></button>`).join('')+'</div><p class="muted" style="margin-top:9px">点击添加到台面，也可直接拖入。滴定管与漏斗需要固定。</p>';
+    content.innerHTML='<div class="lib-grid">'+[...Object.keys(V_NAMES).map(k=>[k,V_NAMES[k],'v']),...['dropper','burette','stand','funnel'].map(k=>[k,T_NAMES[k],'t'])].map(([k,n,type])=>`<button class="lib-item" data-tool-kind="${k}" data-object="${type}">${iconFor(k)}<b>${n}</b></button>`).join('')+'</div><div class="dry-subtitle">称量与搅拌</div><div class="lib-grid">'+['spoon','dish','balance','rod'].map(k=>`<button class="lib-item" data-dry-kind="${k}">${dryIcon(k)}<b>${DRY_NAMES[k]}</b></button>`).join('')+'</div><p class="muted" style="margin-top:9px">点击或拖入台面。滴定管与漏斗需要固定。</p>';
   }else content.innerHTML=presets.map(p=>`<button class="preset-item" data-preset="${p.id}"><b>${esc(p.title)}</b><small>${esc(p.subtitle)}</small></button>`).join('');
 }
 function renderReagentGrid(){
@@ -987,13 +1144,16 @@ let suppressClick=false;
 $('library-content').addEventListener('click',e=>{
   if(suppressClick){suppressClick=false;return;}
   const r=e.target.closest('[data-reagent]'),t=e.target.closest('[data-tool-kind]'),p=e.target.closest('[data-preset]');
+  const pw=e.target.closest('[data-powder]'),dt=e.target.closest('[data-dry-kind]');
+  if(pw){addDry('jar',pw.dataset.powder);return;}
+  if(dt){addDry(dt.dataset.dryKind);return;}
   if(r&&!hand){const rr=byReagent[r.dataset.reagent];selectR(rr);openQuick(rr,selectedV());}
   else if(t){const k=t.dataset.toolKind;if(t.dataset.object==='v')addVessel(k);else addTool(k,selectedV());}
   else if(p)loadPreset(presets.find(q=>q.id===p.dataset.preset));
 });
 
 $('library-content').addEventListener('pointerdown',e=>{
-  const el=e.target.closest('[data-reagent],[data-tool-kind]');if(!el||e.button!==0||e.pointerType==='touch'||hand)return;
+  const el=e.target.closest('[data-reagent],[data-tool-kind],[data-powder],[data-dry-kind]');if(!el||e.button!==0||e.pointerType==='touch'||hand)return;
   libDrag={el,ptr:e.pointerId,sx:e.clientX,sy:e.clientY,moved:false};
   el.setPointerCapture?.(e.pointerId);
 });
@@ -1017,14 +1177,16 @@ window.addEventListener('pointerup',e=>{
   if(moved){suppressClick=true;setTimeout(()=>suppressClick=false,300);
     if(inside){
       const p={x:clamp(q.x/view.w),y:clamp(q.y/view.h)};
-      if(d.el.dataset.reagent){const r=byReagent[d.el.dataset.reagent];if(tar){selectR(r,tar);openQuick(r,tar);}else addStock(r,p);}
+      if(d.el.dataset.powder)addDry('jar',d.el.dataset.powder,p);
+      else if(d.el.dataset.dryKind)addDry(d.el.dataset.dryKind,null,p);
+      else if(d.el.dataset.reagent){const r=byReagent[d.el.dataset.reagent];if(tar){selectR(r,tar);openQuick(r,tar);}else addStock(r,p);}
       else{const k=d.el.dataset.toolKind;if(d.el.dataset.object==='v')addVessel(k,p);else addTool(k,tar,p);}
     }
   }schedulePaint();
 });
 window.addEventListener('pointercancel',()=>{libDrag=null;hover=null;$('drag-label').hidden=true;$('drag-ghost').hidden=true;schedulePaint();});
 document.querySelector('.library-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-lib]');if(b){lib=b.dataset.lib;renderLibrary(true);}});
-$('object-list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;if(b.dataset.kind==='v')selectV(vBy(b.dataset.id));else if(b.dataset.kind==='b')selectB(bBy(b.dataset.id));else selectT(tBy(b.dataset.id));});
+$('object-list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;if(b.dataset.kind==='v')selectV(vBy(b.dataset.id));else if(b.dataset.kind==='b')selectB(bBy(b.dataset.id));else if(b.dataset.kind==='d')selectDry(dryBy(b.dataset.id));else selectT(tBy(b.dataset.id));});
 function metric(name,value,compact=false){return `<div class="metric"><small>${name}</small><strong ${compact?'class="compact"':''}>${value}</strong></div>`;}
 function row(a,b){return `<div class="data-row"><span>${a}</span><span>${b}</span></div>`;}
 function chart(v){
@@ -1054,7 +1216,7 @@ function inspector(){
   else $('analysis').innerHTML='<p class="muted">平衡固相 / mol</p>'+(r.solid.length?r.solid.map(q=>row(esc(q.label),sci(q.mol))).join(''):'<p class="muted">无稳定候选固相</p>')+(v.gas?(r.gas||[]).map(q=>row(esc(q.label),sci(q.mol))).join(''):'')+'<p class="muted">饱和指数 SI = log₁₀(Q/K)</p>'+r.saturation.map(q=>row(esc(q.label),fmt(q.si,3))).join('');
   const lines=r?.warnings||['当前为有限物种平衡模型。'];
   $('warnings').innerHTML=(r?.status==='ok'?`<p>质量作用定律、分析组分及电荷守恒，固相互补约束；pH=${v.activity==='davies'?'−log₁₀ a(H⁺)':'−log₁₀ c(H⁺)'}。残差 ${sci(r.residual)}；电荷残差 ${sci(r.charge)} mol/L。</p>`:'')+lines.map(x=>'<p>· '+esc(x)+'</p>').join('');
-  $('waste').innerHTML=`<p>单独废物批次：${state.waste.length}；不自动混合。</p>`+state.waste.slice(-12).reverse().map(w=>row(esc(w.label),fmt(w.ml,2)+' mL')).join('')+`<p>累计虚拟排出 CO₂：${fmt(state.vented*1000,4)} mmol。</p>`;
+  $('waste').innerHTML=`<p>单独废物批次：${state.waste.length}；不自动混合。</p>`+state.waste.slice(-12).reverse().map(w=>row(esc(w.label),Number.isInteger(w.massMg)&&w.massMg>=0?grams(w.massMg):w.ml===0?'固体批次':fmt(w.ml,2)+' mL')).join('')+`<p>累计虚拟排出 CO₂：${fmt(state.vented*1000,4)} mmol。</p>`;
   chart(v);
 }
 document.querySelector('.analysis-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q.dataset.tab===tab));inspector();}});
@@ -1063,8 +1225,8 @@ function refresh(force=false){
   $('lab-title').textContent=state.title;$('lab-hint').textContent=state.caption;
   $('undo').disabled=!undo.length||!!hand;$('redo').disabled=!redo.length||!!hand;
   $('stop').disabled=!sequence&&!hand;$('stop').textContent=hand?'■ 停止倾倒':sequence?`■ 停止 · ${sequence.remaining} 步`:'■ 停止';
-  $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
-  $('guided').disabled=busy();$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
+  $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)})),...state.dry.map(d=>({kind:'d',id:d.id,name:dryName(d)}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
+  $('guided').disabled=busy();$('dry-guide').disabled=busy();$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
   renderContext(force);inspector();
   const v=selectedV();$('activity').value=v.activity;$('gas-mode').value=v.gas?'yes':'no';$('motion-speed').value=String(motionSpeed);
   $('activity').disabled=busy();$('gas-mode').disabled=busy();$('gas-vent').disabled=busy()||!v.gas||!isSolved(v);
@@ -1075,7 +1237,7 @@ $('stop').onclick=()=>{if(hand)finishHand();else stopSequence();};
 $('guided').onclick=()=>loadPreset(presets.find(p=>p.id==='acid'),true);
 $('fit-bench').onclick=()=>{
   if(!ensureFree())return;
-  commit(()=>{state.vessels.forEach((v,i)=>{v.x=[.34,.73,.17,.83,.50,.50][i];v.y=i<2?.89:.48;});state.tools.filter(t=>!t.target).forEach((t,i)=>{t.x=.15+(i%4)*.22;t.y=.48;});state.bottles.forEach((b,i)=>{b.x=.12+(i%6)*.15;b.y=.52+Math.floor(i/6)*.32;});},'重新排布实验台');
+  commit(()=>{state.vessels.forEach((v,i)=>{v.x=[.34,.73,.17,.83,.50,.50][i];v.y=i<2?.89:.48;});state.tools.filter(t=>!t.target).forEach((t,i)=>{t.x=.15+(i%4)*.22;t.y=.48;});state.bottles.forEach((b,i)=>{b.x=.12+(i%6)*.15;b.y=.52+Math.floor(i/6)*.32;});arrangeDry(state);},'重新排布实验台');
 };
 $('advanced-toggle').onclick=()=>{$('advanced').hidden=!$('advanced').hidden;$('advanced-toggle').textContent=$('advanced').hidden?'高级设置':'收起高级设置';};
 $('activity').onchange=()=>{if(!ensureFree())return;const v=selectedV(),value=$('activity').value;commit(()=>{v.activity=value;},'切换活度模型');};
@@ -1087,9 +1249,9 @@ $('menu-btn').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('menu-btn').setA
 function closeMenu(){$('menu').hidden=true;$('menu-btn').setAttribute('aria-expanded','false');}
 $('safety').onclick=()=>{closeMenu();$('safety-dialog').showModal();};
 $('reset').onclick=()=>{closeMenu();confirmBox('新建实验','当前实验可通过撤销恢复。建议先导出重要记录。',()=>resetState(fresh(),'新建实验'));};
-$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.4',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{closeMenu();$('file').click();};
-$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
+$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
 function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
 function addStock(r,pos=null){
   if(!ensureFree())return;
@@ -1250,5 +1412,194 @@ ctxEl.addEventListener('change',e=>{if(e.target.id==='stock-target'){state.selec
 $('stock-add').onclick=()=>addStock(byReagent[chosen]);
 $('focus-mode').onclick=()=>{const on=document.body.classList.toggle('focus-lab');$('focus-mode').setAttribute('aria-pressed',String(on));measure();positionQuick();schedulePaint();};
 window.addEventListener('resize',()=>{if(hand)finishHand();measure();positionQuick();schedulePaint();});
+
+function dryIcon(kind,p=null){
+ const paths={
+ jar:`<path d="M6 8h22v5l2 4v13H4V17l2-4z" fill="#e1f0e8" stroke="#81a597"/><path d="M6 22h22v7H6z" fill="${p?.color||'#f8f5e6'}"/><rect x="5" y="3" width="24" height="6" rx="2" fill="#62877a"/><rect x="8" y="15" width="18" height="9" rx="2" fill="#fffdf4" stroke="#c6d8ca"/>`,
+ spoon:'<path d="M3 19h20" stroke="#89a69b" stroke-width="5" stroke-linecap="round"/><ellipse cx="26" cy="19" rx="7" ry="5" fill="#dce8e0" stroke="#78988b"/>',
+ dish:'<ellipse cx="17" cy="14" rx="14" ry="6" fill="#fbfdf5" stroke="#8fa99c"/><path d="M3 14q3 11 14 11t14-11q-14 8-28 0" fill="#dce8df" stroke="#8fa99c"/>',
+ balance:'<rect x="3" y="15" width="28" height="15" rx="3" fill="#4c7668"/><ellipse cx="17" cy="12" rx="12" ry="5" fill="#cddbd2" stroke="#86a598"/><rect x="6" y="20" width="15" height="6" rx="1" fill="#c7e4c8"/><rect x="24" y="20" width="4" height="6" rx="1" fill="#f0f4e7"/>',
+ rod:'<path d="M4 25L30 8" stroke="#8eaea6" stroke-width="5" stroke-linecap="round"/><path d="M5 24L29 8" stroke="#edf8ee" stroke-width="2.5" stroke-linecap="round"/>'
+ };
+ return `<svg viewBox="0 0 34 34" aria-hidden="true">${paths[kind]}</svg>`;
+}
+function arrangeDry(s){
+ const j=s.dry.filter(d=>d.kind==='jar');
+ j.forEach((d,i)=>{d.x=.13+(i%3)*.22;d.y=.51+Math.floor(i/3)*.17;});
+ const at={spoon:[.17,.88],dish:[.54,.53],balance:[.48,.88],rod:[.82,.46]};
+ for(const d of s.dry)if(at[d.kind]){[d.x,d.y]=at[d.kind];}
+ if(s.dry.length&&s.vessels.length===1){s.vessels[0].x=.83;s.vessels[0].y=.89;}
+}
+function dryGuide(){
+ if(!ensureFree())return;
+ const next=fresh(),v=next.vessels[0];
+ v.doses=[{id:'water',ml:100,m:0}];
+ next.title='固体称量与溶解';next.caption='打开广口瓶 → 空皿去皮 → 药匙取样 → 记录净重 → 加入烧杯。';
+ next.dry=[makeDry('jar',id(),.13,.51,'CuSO4'),...['spoon','dish','balance','rod'].map(k=>makeDry(k,id(),.5,.7))];
+ arrangeDry(next);
+ resetState(next,'载入：固体称量与溶解（虚拟 100 mL 水）');
+ dryDraft={jar:next.dry[0].id,g:'.250',v:v.id};lib='powders';renderLibrary(true);selectDry(dryKind('balance'));
+}
+function addDry(kind,reagent=null,point=null){
+ if(!ensureFree())return;
+ if(state.dry.length>=12){toast('固体器材数量已达上限。');return;}
+ if(kind!=='jar'&&dryKind(kind)){selectDry(dryKind(kind));toast('本版每类称量器材仅一件，已选中现有器材。');return;}
+ if(kind==='jar'&&!Object.hasOwn(powderBy,reagent))return;
+ const slots={jar:[.14+(state.dry.filter(d=>d.kind==='jar').length%3)*.22,.52],spoon:[.17,.88],dish:[.54,.53],balance:[.48,.88],rod:[.82,.46]};
+ const [x,y]=slots[kind],d=makeDry(kind,id(),point?.x??x,point?.y??y,reagent);
+ closeQuick();commit(()=>{state.dry.push(d);selection={kind:'d',id:d.id};mode='dry';if(kind==='jar')dryDraft.jar=d.id;},'添加 '+dryName(d));
+}
+function toggleDryCap(d){
+ if(!ensureFree()||d?.kind!=='jar')return;
+ commit(()=>{d.capped=!d.capped;},dryName(d)+(d.capped?' · 盖回瓶盖':' · 开盖，盖内面朝上'));
+}
+function dryWaste(d,label){
+ if(d.mg)state.waste.push({label,ml:0,totals:powderTotals(d.reagent,d.mg),massMg:d.mg});
+}
+function cleanDry(d){
+ if(!d||!ensureFree()||!['spoon','dish','rod'].includes(d.kind))return;
+ const b=dryKind('balance');if(d.kind==='dish'&&b?.plate===d.id){toast('先将称量皿移离天平。');return;}
+ const perform=()=>commit(()=>{dryWaste(d,dryName(d)+' 余样');d.mg=0;d.reagent=null;d.trace=null;d.weighed=null;d.dirty=false;},'清洁并干燥 '+dryName(d));
+ if(d.mg)confirmBox('清洁并干燥','余样分类收集，不倒回原药品瓶。',perform);else perform();
+}
+function removeDry(d){
+ if(!d||!ensureFree())return;
+ const perform=()=>commit(()=>{dryWaste(d,dryName(d)+' 余样');const b=dryKind('balance');if(b?.plate===d.id){b.plate=null;b.tare=null;}state.dry=state.dry.filter(q=>q!==d);selection={kind:'v',id:state.selected};mode='add';},'移除 '+dryName(d));
+ if(d.mg)confirmBox('移除器材','剩余固体单独记录为废物，不返回储备瓶。',perform);else perform();
+}
+function dryScoop(jar,spoon,mg){
+ if(!ensureFree())return;
+ try{
+   sampleSolid(copy(jar),copy(spoon),mg);
+   const anim=recordMotion('scoop',selectedV(),{duration:1150,dryFrom:spoon.id,dryTo:jar.id,powder:jar.reagent,mass:mg});
+   commit(()=>{sampleSolid(jar,spoon,mg);selection={kind:'d',id:spoon.id};},`${dryName(spoon)} 从 ${dryName(jar)} 取样 ${grams(mg)}`,anim);
+ }catch(e){toast(e.message);}
+}
+function dryDeposit(spoon,dish){
+ if(!ensureFree())return;
+ const b=dryKind('balance');
+ if(!b||!dish||b.plate!==dish.id||b.tare!==DISH_MG){toast('先把洁净空称量皿放上天平并去皮。');return;}
+ try{
+   spoonToDish(copy(spoon),copy(dish));
+   const mg=spoon.mg,r=spoon.reagent,anim=recordMotion('weigh-transfer',selectedV(),{duration:1350,dryFrom:spoon.id,dryTo:dish.id,powder:r,mass:mg});
+   commit(()=>{spoonToDish(spoon,dish);selection={kind:'d',id:b.id};},`样品 ${grams(mg)} 转入称量皿`,anim);
+ }catch(e){toast(e.message);}
+}
+function dryPlace(b,d){
+ if(!ensureFree())return;
+ if(!b||!d){toast('请先添加天平和称量皿。');return;}
+ if(b.plate===d.id){selectDry(b);return;}
+ if(d.mg||d.dirty){toast('先使用洁净、干燥的空称量皿去皮。');return;}
+ commit(()=>{placeDish(b,d);selection={kind:'d',id:b.id};},'称量皿放置在天平秤盘上');
+}
+function dryLift(d){
+ if(!ensureFree())return;
+ const b=dryKind('balance');if(!b||b.plate!==d?.id)return;
+ commit(()=>{b.plate=null;b.tare=null;d.x=.54;d.y=.53;selection={kind:'d',id:d.id};},'取下称量皿');
+}
+function dryDissolve(d,v){
+ if(!ensureFree())return;
+ if(!d||d.kind!=='dish'||!d.mg||d.weighed!==d.mg){toast('请先去皮称量并记录样品净重。');return;}
+ if(dryKind('balance')?.plate===d.id){toast('先从天平取下称量皿。');return;}
+ if(!v||!volume(v)||!isSolved(v)||mouthTool(v)){toast('接收容器须已有有效液相，且瓶口无操作仪器。');return;}
+ try{
+   const doses=dissolveSolid(v.doses,d.reagent,d.mg),mg=d.mg,r=d.reagent;
+   const anim=recordMotion('solid-add',v,{duration:2400,dryFrom:d.id,powder:r,mass:mg});
+   commit(()=>{v.doses=doses;d.mg=0;d.reagent=null;d.weighed=null;state.selected=v.id;selection={kind:'v',id:v.id};mode='add';},`${powderBy[r].label} ${grams(mg)}（${fmt(mg/powderBy[r].M,4)} mmol）加入 ${vName(v)}`,anim);
+ }catch(e){toast(e.message);}
+}
+function dryStir(d,v){
+ if(!ensureFree())return;
+ if(!d||d.kind!=='rod'||d.dirty){toast('请先清洁并干燥玻璃棒。');return;}
+ if(!v||!volume(v)||!isSolved(v)||mouthTool(v)){toast('请选择有液体、瓶口未连接器材的容器。');return;}
+ commit(()=>{d.dirty=true;state.selected=v.id;},`玻璃棒搅拌 ${vName(v)}（平衡模型已假设充分混合）`,recordMotion('stir',v,{rod:d.id,duration:1700}));
+}
+function dryDragHint(d,q){
+ if(d.kind==='spoon'){
+   if(dryTarget(q,'jar',d.id))return '松开：选择取样质量';
+   if(dryTarget(q,'dish',d.id))return '松开：将样品转至称量皿';
+   if(dryTarget(q,'balance',d.id))return '禁止将药品直接放在秤盘上';
+ }else if(d.kind==='dish'){
+   if(dryTarget(q,'balance',d.id))return '松开：放置称量皿';
+   if(dropV(q))return '松开：转入溶液（须记录净重）';
+ }else if(d.kind==='rod'&&dropV(q))return '松开：搅拌液体';
+ return '松开：放置 '+dryName(d);
+}
+function dropDry(d,q){
+ if(d.kind==='spoon'){
+   const jar=dryTarget(q,'jar',d.id),dish=dryTarget(q,'dish',d.id);
+   if(dish&&d.mg){dryDeposit(d,dish);return true;}
+   if(jar){dryDraft.jar=jar.id;selectDry(d);return true;}
+   if(dryTarget(q,'balance',d.id)){toast('禁止直接向秤盘加样，请使用称量皿。');return true;}
+   if(dropV(q)){toast('本版定量流程须先用称量皿称量。');return true;}
+ }else if(d.kind==='dish'){
+   const b=dryTarget(q,'balance',d.id);
+   if(b){dryPlace(b,d);return true;}
+   const v=dropV(q);if(v){dryDissolve(d,v);return true;}
+ }else if(d.kind==='rod'){
+   const v=dropV(q);if(v){dryStir(d,v);return true;}
+ }
+ return false;
+}
+function dryContext(d){
+ const busyNow=busy(),b=dryKind('balance'),dish=dryKind('dish'),spoon=dryKind('spoon'),jars=state.dry.filter(q=>q.kind==='jar');
+ const common=actions(action('dry-remove','移除器材',busyNow));
+ const massRead=(label,mg)=>`<div class="dry-readout"><div><small>${label}</small><strong>${fmt(mg/1000,3)} g</strong></div><small>虚拟质量 · 1 mg</small></div>`;
+ const title=heading(dryName(d),d.kind==='jar'?powderBy[d.reagent].name+' · M = '+powderBy[d.reagent].M.toFixed(2)+' g/mol':'固体取样与定量分析');
+ if(d.kind==='jar')return title+massRead('瓶内库存',d.mg)+`<div class="procedure">${d.capped?'瓶盖已关闭。先打开瓶盖。':'已开盖，使用洁净药匙；取用完盖回。'}</div>`+
+ actions(action('dry-cap',d.capped?'打开瓶盖':'盖回瓶盖',busyNow,true)+action('dry-pick-spoon',spoon?'选用药匙':'添加药匙',busyNow))+common;
+ if(d.kind==='balance'){
+   const attached=b.plate===dish?.id&&!!dish,net=b.tare===DISH_MG;
+   return title+massRead(net?'净质量':'秤盘读数',balanceReading(b,attached?dish:null))+
+   `<div class="procedure">${!attached?'把洁净空称量皿拖到秤盘；禁止直接称药品。':!net?'先空皿去皮。':dish.mg?'样品已上秤，记录净质量。':'已去皮。用药匙将样品转入称量皿。'}</div>`+
+   actions(action('dry-place',dish?'放置空皿':'添加称量皿',busyNow||attached)+action('dry-tare','去皮 / TARE',busyNow||!attached||dish.mg!==0||dish.dirty,true)+action('dry-read','记录净质量',busyNow||!attached||!net||!dish.mg,true)+action('dry-lift','取下称量皿',busyNow||!attached))+common;
+ }
+ if(d.kind==='spoon'){
+   if(!jars.some(j=>j.id===dryDraft.jar))dryDraft.jar=jars[0]?.id||'';
+   const j=dryBy(dryDraft.jar);
+   return title+massRead('药匙内样品',d.mg)+
+   `<div class="procedure">${d.trace?'本次接触：'+esc(powderBy[d.trace].label)+'。换药品前清洁、干燥。':'洁净、干燥药匙。选择广口瓶后取样。'}${j?.capped?' 所选广口瓶尚未开盖。':''}</div>`+
+   fields(`<label>广口瓶<select id="dry-jar">${opt('','选择药品',dryDraft.jar)}${jars.map(j=>opt(j.id,dryName(j)+(j.capped?'（已盖）':'（开盖）'),dryDraft.jar)).join('')}</select></label><label>取样质量 / g<input id="dry-mass" type="number" min=".001" max=".500" step=".001" value="${esc(dryDraft.g)}"></label>`+action('dry-scoop','取样',busyNow||!j||j.capped||d.mg>=500,true))+
+   actions(action('dry-deposit','转至称量皿',busyNow||!d.mg||!dish,true)+action('dry-clean','清洁并干燥',busyNow||!d.dirty))+common;
+ }
+ if(d.kind==='dish'){
+   const onScale=b?.plate===d.id;
+   const targets=state.vessels.filter(v=>volume(v)>0&&!mouthTool(v)&&isSolved(v));
+   if(!targets.some(v=>v.id===dryDraft.v))dryDraft.v=targets[0]?.id||'';
+   return title+massRead(d.weighed===d.mg&&d.mg?'已记录净质量':'皿内样品',d.mg)+
+   `<div class="procedure">${onScale?'称量皿位于天平。记录净重后取下。':d.weighed===d.mg&&d.mg?'净重已记录，拖至接收容器或选择下方转入。':'称量前先放空皿去皮。'}</div>`+
+   (onScale?actions(action('dry-select-balance','操作天平',busyNow,true)+action('dry-lift','取下称量皿',busyNow)):fields(`<label>接收容器<select id="dry-vessel">${vesselOptions(targets,dryDraft.v)}</select></label>`+action('dry-dissolve','转入溶液',busyNow||!d.mg||d.weighed!==d.mg||!dryDraft.v,true)))+
+   actions(action('dry-place','放置空皿至天平',busyNow||!b||onScale||d.mg>0||d.dirty)+action('dry-clean','清洁并干燥',busyNow||onScale||!d.dirty))+common;
+ }
+ const targets=state.vessels.filter(v=>volume(v)>0&&!mouthTool(v)&&isSolved(v));
+ if(!targets.some(v=>v.id===dryDraft.v))dryDraft.v=targets[0]?.id||'';
+ return title+`<div class="procedure">${d.dirty?'玻璃棒已接触试液，须清洁。':'拖到容器进行轻柔搅拌。'}</div>`+
+ fields(`<label>接收容器<select id="dry-vessel">${vesselOptions(targets,dryDraft.v)}</select></label>`+action('dry-stir','搅拌',busyNow||d.dirty||!dryDraft.v,true))+
+ actions(action('dry-clean','清洁并干燥',busyNow||!d.dirty))+common;
+}
+function dryAct(a){
+ const d=selectedDry(),b=dryKind('balance'),dish=dryKind('dish'),spoon=dryKind('spoon');
+ if(!d||!ensureFree())return;
+ if(a==='cap')toggleDryCap(d);
+ else if(a==='remove')removeDry(d);
+ else if(a==='clean')cleanDry(d);
+ else if(a==='pick-spoon'){if(spoon){dryDraft.jar=d.id;selectDry(spoon);}else addDry('spoon');}
+ else if(a==='place'){if(!dish)addDry('dish');else dryPlace(b,dish);}
+ else if(a==='lift')dryLift(dish);
+ else if(a==='select-balance')selectDry(b);
+ else if(a==='tare'){try{tareDish(copy(b),copy(dish));commit(()=>tareDish(b,dish),'天平空皿去皮：0.000 g');}catch(e){toast(e.message);}}
+ else if(a==='read'){try{recordMass(copy(b),copy(dish));commit(()=>recordMass(b,dish),'记录净质量 '+grams(dish.mg));}catch(e){toast(e.message);}}
+ else if(a==='scoop'){try{dryScoop(dryBy(dryDraft.jar),spoon,mgFromG(dryDraft.g));}catch(e){toast(e.message);}}
+ else if(a==='deposit')dryDeposit(spoon,dish);
+ else if(a==='dissolve')dryDissolve(dish,vBy(dryDraft.v));
+ else if(a==='stir')dryStir(d,vBy(dryDraft.v));
+}
+ctxEl.addEventListener('input',e=>{if(e.target.id==='dry-mass')dryDraft.g=e.target.value;});
+ctxEl.addEventListener('change',e=>{
+ if(e.target.id==='dry-jar'){dryDraft.jar=e.target.value;renderContext(true);}
+ if(e.target.id==='dry-vessel'){dryDraft.v=e.target.value;renderContext(true);}
+});
+$('dry-guide').onclick=dryGuide;
+
 setupWorker();renderLibrary(true);compute();refresh(true);schedulePaint();
-if(migration){save();toast('已迁移旧版存档；工作液瓶默认盖好。');}
+if(migration){save();toast('已迁移旧版存档。');}

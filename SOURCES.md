@@ -57,3 +57,13 @@
   液面读数与滴定管操作。
 
 程序中的虚拟清洗、润洗、排尖端气泡、润湿水用量是软件物料账假设，并非这些来源推荐的实际操作剂量。具体实验必须遵循所在实验室的 SOP、SDS 及指导人员要求。
+
+
+## v0.5.0
+- CIAAW, Abridged Standard Atomic Weights: https://ciaaw.org/abridged-atomic-weights.htm
+  摩尔质量按常用原子量取近似值；水合硫酸铜用 CuSO4·5H2O 的式量 249.68 g/mol。
+- University of Arkansas Little Rock, Analytical Balances:
+  https://chem.libretexts.org/Courses/University_of_Arkansas_Little_Rock/000%3AChem_1403L_General_Chemistry_Lab/00%3A_General_Information/0.1%3A_Laboratory_Techniques/02%3A_Analytical_Balances
+- Proper Use of Balances:
+  https://chem.libretexts.org/Ancillary_Materials/Demos_Techniques_and_Experiments/General_Lab_Techniques/Proper_Use_of_Balances
+  参考称量容器、去皮、不得直接在秤盘称药品等要求。程序的质量范围、容器质量与洁净状态均为仿真假设。

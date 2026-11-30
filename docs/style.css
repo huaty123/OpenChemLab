@@ -46,3 +46,12 @@
 @media(max-width:600px){.bench-toolbar{flex-wrap:wrap}.bench-controls{gap:4px}.camera-controls button{padding:5px 6px}#quick-dose{width:214px}.hand-meter strong{font-size:14px}.hand-meter>div{padding:5px}.hold-control{font-size:12px;min-height:40px}}
 
 #quick-dock:empty{display:none}#quick-dock #quick-dose{position:static;width:100%;border:0;border-top:1px solid #d9e8e0;border-radius:0;box-shadow:none;padding:12px 15px}#quick-dock .hand-meter{grid-template-columns:1fr 1fr}#quick-dock .quick-head{margin-bottom:6px}
+
+.library-tabs button{font-size:11px;padding:9px 2px}.library-foot #dry-guide{margin-top:6px}
+.dry-readout{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;margin:8px 0;background:#e5eee5;border:1px solid #c6d9ce;border-radius:8px}
+.dry-readout strong{font-family:ui-monospace,Consolas,monospace;font-size:24px;letter-spacing:-1px;color:#204e43;font-variant-numeric:tabular-nums}
+.dry-readout small{display:block}.dry-flow{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
+.dry-flow span{border-radius:4px;background:#f0f5f1;padding:4px 6px;font-size:10px;color:#607e71}
+.dry-flow .active{background:#deeee4;color:#216e5d;font-weight:700}
+.dry-subtitle{padding:8px 3px 2px;font-size:11px;font-weight:650;color:#58776c}
+#library-content .dry-note{font-size:11px;line-height:1.5;margin-top:9px;color:#718980}
