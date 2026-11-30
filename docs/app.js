@@ -2,6 +2,7 @@ import {reagents,byReagent,presets,solids,species,components} from './chemistry/
 import {solve,inventory} from './chemistry/equilibrium.js';
 import {splitMixture,filterMixture,ventMixture} from './chemistry/operations.js';
 import {balance} from './chemistry/balance.js';
+import {STUDY_LEVELS,buildStudy,equationText,componentClosure} from './chemistry/study.js';
 import {THERMAL,HEAT_NAMES,pureWater,heatingEligible,heatCapacity,waterPKw,hotWaterResult,newHeatRecord,advanceHeat,validateHeat} from './chemistry/thermal.js';
 import {POWDERS,powderBy,DRY_NAMES,DRY_CAP,DISH_MG,mgFromG,makeDry,validateDry,sampleSolid,spoonToDish,placeDish,tareDish,balanceReading,recordMass,powderTotals,dissolveSolid} from './chemistry/dry.js';
 import {clientToScene,chooseDropTarget} from './chemistry/interaction.js';
@@ -22,7 +23,7 @@ const sci=x=>Number.isFinite(x)?x.toExponential(3):'—';
 const newV=(type='beaker',x=.50,y=.89)=>({id:id(),type,x,y,doses:[],activity:'davies',gas:false,history:[]});
 const newT=(kind,target=null)=>({id:id(),kind,target,x:.2,y:.42,reagent:'NaOH',m:.05,left:0,used:0,step:0,initial:null,residue:[]});
 function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],dry:[],heat:{items:[],record:null},selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
-const storageKey='openchemlab-v051';
+const storageKey='openchemlab-v052';
 function normalize(raw){
   const s=copy(raw);
   if(!s||!Array.isArray(s.vessels)||s.vessels.length<1||s.vessels.length>6)throw Error('容器数量不正确');
@@ -81,8 +82,12 @@ function normalize(raw){
   return s;
 }
 let state=fresh(),migration=false;
-try{for(const key of [storageKey,'openchemlab-v050','openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
+try{for(const key of [storageKey,'openchemlab-v051','openchemlab-v050','openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
 let selection={kind:'v',id:state.selected},chosen='HCl',lib='reagents',tab='species',mode='add';
+let studyLevel='school';
+try{const p=localStorage.getItem('openchemlab-study-level');if(Object.hasOwn(STUDY_LEVELS,p))studyLevel=p;}catch{}
+const studySteps=new Map();
+let studyCopyText='';
 let undo=[],redo=[],draft={},draftKey='',resultCache=new Map(),requests=new Map(),serial=0,worker=null;
 let motion=null,sequence=null,raf=0,drag=null,libDrag=null,hover=null,view=null;
 let camera={z:1,x:0,y:0},panMode=false,panning=null,quick=null,hand=null;
@@ -175,7 +180,17 @@ function repairSelection(){
   if(hr&&!thermalLock()&&(!hv||!heatEligible(hv)||Math.abs(volume(hv)-hr.ml)>1e-7))state.heat.record=null;
 }
 function commit(fn,msg,animate=null){
-  const before=copy(state);fn();if(msg)note(msg);
+  const before=copy(state);
+  const compare=animate&&['pour','instrument','settle','solid-add'].includes(animate.type);
+  const targetBefore=compare&&vBy(animate.v);
+  const step=targetBefore?{keyBefore:keyFor(targetBefore),before:entry(targetBefore),doses:copy(targetBefore.doses),feed:{
+    id:animate.reagent||animate.powder||bBy(animate.bottle)?.reagent||null,
+    solid:animate.type==='solid-add',mass:animate.mass||0}}:null;
+  fn();if(msg)note(msg);
+  for(const [vid,report] of studySteps){const v=vBy(vid);if(!v||keyFor(v)!==report.key)studySteps.delete(vid);}
+  const targetAfter=step&&vBy(animate.v);
+  if(targetAfter&&keyFor(targetAfter)!==step.keyBefore)
+    studySteps.set(targetAfter.id,{...step,key:keyFor(targetAfter)});
   undo.push(before);undo=undo.slice(-80);redo=[];
   repairSelection();if(animate&&motionSpeed)motion={...animate,start:performance.now(),speed:motionSpeed};
   compute();save();refresh(true);schedulePaint();
@@ -183,7 +198,7 @@ function commit(fn,msg,animate=null){
 function restore(dir){
   if(hand)return;if(heatRun)finishHeat('已停止热学操作');closeQuick();stopSequence();stopMotion();cancelRequests();
   const src=dir==='undo'?undo:redo,dst=dir==='undo'?redo:undo;if(!src.length)return;
-  dst.push(copy(state));state=src.pop();repairSelection();compute();save();refresh(true);schedulePaint();
+  studySteps.clear();dst.push(copy(state));state=src.pop();repairSelection();compute();save();refresh(true);schedulePaint();
 }
 function selectDry(d){if(!d||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'d',id:d.id};mode='dry';if(d.kind==='jar')dryDraft.jar=d.id;refresh(true);schedulePaint();}
 function selectV(v,keepMode=false){if(!v||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
@@ -197,7 +212,7 @@ function confirmBox(title,msg,action){
 }
 function resetState(s,msg){
   if(heatRun)finishHeat('已停止热学操作');heatOpen=false;$('heat-vessel').value='';
-  closeQuick();stopSequence();stopMotion();cancelRequests();resultCache.clear();
+  closeQuick();stopSequence();stopMotion();cancelRequests();resultCache.clear();studySteps.clear();
   commit(()=>{state=s;selection={kind:'v',id:s.selected};mode='add';draftKey='';},msg);
 }
 function loadPreset(p,guided=false){
@@ -1237,10 +1252,168 @@ function chart(v){
   const lo=Math.min(0,...p.map(q=>q.pH)),hi=Math.max(14,...p.map(q=>q.pH)),x=i=>27+(p.length===1?94:i/(p.length-1)*184),y=q=>104-(q-lo)/(hi-lo)*85;
   $('chart').innerHTML=`<svg viewBox="0 0 235 120" aria-label="pH by equilibrium event">${[0,7,14].map(a=>`<path d="M27 ${y(a)}H216" stroke="#e2ede6"/><text x="22" y="${y(a)+3}" text-anchor="end" font-size="9" fill="#829a8e">${a}</text>`).join('')}<polyline points="${p.map((q,i)=>`${x(i)},${y(q.pH)}`).join(' ')}" stroke="#2d927e" stroke-width="2" fill="none"/>${p.map((q,i)=>`<circle cx="${x(i)}" cy="${y(q.pH)}" r="2.8" fill="#2d927e"><title>${fmt(q.ml,2)} mL / pH ${fmt(q.pH)}</title></circle>`).join('')}<text x="27" y="116" font-size="9" fill="#78988a">平衡记录</text><text x="216" y="116" font-size="9" text-anchor="end" fill="#78988a">${p.length} 点</text></svg>`;
 }
+
+const studyTabs={
+ school:[['species','主要物质'],['log','记录']],
+ contest:[['species','物种分布'],['phases','沉淀竞争'],['balance','物料计算'],['log','记录']],
+ university:[['species','物种与活度'],['phases','相平衡'],['balance','守恒检验'],['log','记录']]
+};
+const studyHints={
+ school:'看现象、常见方程式和主要物质；专业参数默认收起。',
+ contest:'净离子式、定量变化、平衡常数及多反应竞争。',
+ university:'完整已建模物种、活度、相平衡及数值守恒。'
+};
+const studyHTML=new WeakMap();
+const studySet=(el,html)=>{if(studyHTML.get(el)!==html){el.innerHTML=html;studyHTML.set(el,html);}};
+function renderStudyMetrics(v,r){
+ const ok=r?.status==='ok',neutral=r?.thermal?waterPKw(tempFor(v))/2:7;
+ const acid=!ok?'—':Math.abs(r.pH-neutral)<1e-6?'中性':Math.abs(r.pH-neutral)<.015?'近中性':r.pH<neutral?'酸性':'碱性';
+ let html=metric('pH',fmt(r?.pH))+metric('体积 / mL',fmt(volume(v),1));
+ if(studyLevel==='school'){
+   html+=metric('酸碱性',acid)+metric('温度 / ℃',fmt(tempFor(v),1));
+ }else{
+   html+=metric('温度 / ℃',fmt(tempFor(v),1))+metric('固相种数',ok?r.solid.length:'—')+
+     metric('离子强度 / M',sci(r?.ionicStrength),true);
+   if(studyLevel==='university')html+=metric('电荷残差 / M',sci(r?.charge),true);
+   if(v.gas)html+=metric('CO₂(g) / mmol',ok?fmt((r.gas?.[0]?.mol||0)*1000,4):'—',true)+metric('虚拟分压 / bar',fmt(r?.gas?.[0]?.partialPressure,4),true);
+ }
+ studySet($('metrics'),html);
+}
+function eqCard(q,isProcess=false){
+ const arrow=isProcess&&!q.reversible?'→':'⇌';
+ const ion=equationText(q,arrow);
+ const mol=q.molecular?equationText(q.molecular,arrow):null;
+ const showMol=mol&&studyLevel==='school';
+ const constant=Number.isFinite(q.logK)?`<div class="eq-constant">log₁₀ ${esc(q.ref||'K')} = ${fmt(q.logK,3)}</div>`:'';
+ const sign=studyLevel==='school'&&constant?`<details><summary>平衡常数（拓展）</summary>${constant}</details>`:constant;
+ const label=isProcess?(q.formal?'教材计量关系':q.redistribution?'物种总量变化':'净相变化或相关过程'):'平衡关系';
+ return `<article class="reaction-card ${isProcess?'process':''}">
+ <div class="eq-title">${esc(q.title)}</div>
+ ${showMol?`<div class="molecular-line"><small>教材分子方程式</small><div class="formula-line">${esc(mol)}</div></div>`:''}
+ ${isProcess?`<small>${q.id==='solid-feed'?'投料式':label==='教材计量关系'?'净离子计量式':'净离子式 / 相转移式'}</small>`:''}
+ <div class="formula-line">${esc(ion)}</div>
+ ${mol&&!showMol?`<details><summary>教材分子式</summary><div class="formula-line">${esc(mol)}</div></details>`:''}
+ ${sign}
+ ${q.detail?`<div class="eq-note">${esc(q.detail)}</div>`:''}
+ ${q.note?`<div class="eq-note">${esc(q.note)}</div>`:''}</article>`;
+}
+function equationPanel(report){
+ const content=$('reaction-content'),extra=$('reaction-extra'),more=$('reaction-all'),scope=$('reaction-scope');
+ studyCopyText='';
+ if(report.status!=='ok'){
+   scope.textContent=report.status==='pending'?'等待平衡求解':report.status==='failed'?'模型未得到可靠解':'等待加入液体';
+   studySet(content,`<p class="reaction-notice">${report.status==='failed'?'不根据未收敛结果猜测反应方程式。':report.status==='empty'?'加入药品后自动显示方程式。':'求解完成后更新方程式。'}</p>`);
+   more.hidden=true;studySet(extra,'');$('equation-copy').disabled=true;return;
+ }
+ scope.textContent=report.scope+(hand?' · 本次倾倒尚未提交':'');
+ const pro=report.processes,shownIds=new Set(pro.map(q=>q.id)),rest=report.equilibria.filter(q=>!shownIds.has(q.id));
+ const limit=studyLevel==='school'?3:studyLevel==='contest'?6:10;
+ const initial=[...pro.map(q=>({q,p:true})),...rest.map(q=>({q,p:false}))];
+ const shown=initial.slice(0,limit),primary=shown.filter(x=>x.p),related=shown.filter(x=>!x.p);
+ let html=primary.length?'<div class="reaction-group">相关过程与计量</div>'+primary.map(x=>eqCard(x.q,true)).join(''):'';
+ if(related.length)html+='<div class="reaction-group">当前平衡关系</div>'+related.map(x=>eqCard(x.q)).join('');
+ if(!html)html='<p class="reaction-notice">未识别出有依据的方程式。</p>';
+ if(report.warnings.length)html+=`<p class="reaction-notice">${esc(report.warnings[0])}</p>`;
+ if(studyLevel!=='school'&&report.warnings.length>1)html+=report.warnings.slice(1).map(x=>`<p class="reaction-notice">${esc(x)}</p>`).join('');
+ html+='<p class="reaction-notice">→ 表示教材计量或净变化方向；⇌ 表示平衡。方程式不代表唯一反应机理。(s) 固体，(g) 气体。</p>';
+ studySet(content,html);
+ // Advanced modes also expose every eligible relation, including inactive
+ // solid candidates. These must never be mistaken for reactions that occurred.
+ let remainder=initial.slice(limit);
+ if(studyLevel!=='school'){
+   const ids=new Set(initial.filter(x=>!x.p).map(x=>x.q.id));
+   remainder=remainder.concat(report.allEquilibria.filter(q=>!ids.has(q.id)).map(q=>({q,p:false})));
+ }
+ more.hidden=!remainder.length;
+ if(remainder.length){
+  more.querySelector('summary').textContent=studyLevel==='school'?`更多相关关系 (${remainder.length})`:`更多模型关系 (${remainder.length})`;
+  studySet(extra,(studyLevel!=='school'?'<p class="reaction-notice">以下为模型中的其他相关平衡（含未生成固相的候选关系），不是已发生反应清单。</p>':'')+
+     remainder.map(x=>eqCard(x.q,x.p)).join(''));
+ }else studySet(extra,'');
+ const visible=more.open?shown.concat(remainder):shown;
+ studyCopyText=visible.map(({q,p})=>[q.title,q.molecular?equationText(q.molecular,p&&!q.reversible?'→':'⇌'):null,equationText(q,p&&!q.reversible?'→':'⇌'),q.detail||null].filter(Boolean).join('\n')).join('\n\n');
+ $('equation-copy').disabled=!studyCopyText;
+}
+function studyAnalysis(v,r,report){
+ if(tab==='log')return state.log.length?state.log.slice().reverse().map((l,i)=>row(esc(l),String(state.log.length-i).padStart(2,'0'))).join(''):'<p class="muted">尚无记录。</p>';
+ if(r?.status!=='ok')return '<p class="muted">添加试剂并等待平衡计算。</p>';
+ const V=volume(v)/1000;
+ const mol=q=>q.mol??q.c*V;
+ const allSpecies=r.aqueous||[];
+ if(tab==='species'){
+   if(studyLevel==='school'){
+     const visible=allSpecies.filter(q=>q.c>=1e-6||q.id==='H'||q.id==='OH').slice(0,10);
+     return '<div class="study-section">主要溶液物质（mol/L）</div>'+visible.map(q=>row(esc(q.label),sci(q.c))).join('')+
+      (r.solid.length?'<div class="study-section">预测沉淀</div>'+r.solid.map(q=>row(esc(q.label),fmt(q.mol*1000,4)+' mmol')).join(''):'')+
+      (r.gas?.some(q=>q.mol>1e-10)?'<div class="study-section">虚拟气相</div>'+r.gas.filter(q=>q.mol>1e-10).map(q=>row(esc(q.label),fmt(q.mol*1000,4)+' mmol')).join(''):'')+
+      '<p class="study-note">仅展示主要物质；切换竞赛或大学查看更完整的物种计算。</p>';
+   }
+   const full=studyLevel==='university';
+   const data=full?allSpecies:allSpecies.filter(q=>q.c>1e-12);
+   return '<div class="study-section">平衡浓度 c / mol·L⁻¹</div>'+data.map(q=>row(esc(q.label),sci(q.c))+
+     `<div class="study-row-detail"><span>n = ${sci(mol(q)*1000)} mmol</span><span>${full?'z = '+fmt(q.z,0):''}</span></div>`+
+     (full?`<div class="study-row-detail"><span>a ≈ ${sci(q.activity??q.c)}</span><span>γ = ${fmt(q.c>0?(q.activity??q.c)/q.c:NaN,4)}</span></div>`:'')).join('')+
+     (full?'<p class="study-note">a 使用当前模型的数值活度；标准浓度 1 mol/L。热态纯水近似 γ = 1。</p>':'');
+ }
+ if(tab==='phases'){
+   const sorted=(r.saturation||[]).slice().sort((a,b)=>Number(b.present)-Number(a.present)||b.si-a.si);
+   const has=report.hasStep;
+   return '<div class="study-section">稳定固相 / mmol</div>'+
+    (r.solid.length?r.solid.map(q=>row(esc(q.label),sci(q.mol*1000))).join(''):'<p class="study-note">未预测稳定候选固相。</p>')+
+    (r.gas?.length?'<div class="study-section">气相平衡</div>'+r.gas.map(q=>row(esc(q.label),sci(q.mol*1000)+' mmol')+row('虚拟分压',sci(q.partialPressure)+' bar')).join(''):'')+
+    (has?'<div class="study-section">最近一步固相量变化</div>'+report.processes.filter(q=>q.id!=='gas-change'&&Number.isFinite(q.delta)&&!q.redistribution).map(q=>row(esc(q.title+' · '+(solids.find(s=>s.id===q.id)?.label||q.id)),(q.delta>=0?'+':'−')+sci(Math.abs(q.delta)*1000)+' mmol')).join(''):'')+
+    '<div class="study-section">候选相饱和指数 SI = log₁₀(Q/Ksp)</div>'+
+    (sorted.length?sorted.map(q=>{
+      const phase=solids.find(s=>s.id===q.id);
+      return row(esc(q.label),fmt(q.si,5))+`<div class="study-row-detail"><span>${q.present?'稳定相存在':'候选相未生成'}</span><span>pKsp = ${fmt(-phase?.logKsp,3)}</span></div>`;
+    }).join(''):'<p class="study-note">当前没有相关候选固相。</p>')+
+    '<p class="study-note">稳定相约 SI = 0；未生成的候选相满足 SI ≤ 0（数值容差内）。终态 SI 不代表先后沉淀顺序。</p>';
+ }
+ if(tab==='balance'){
+   if(r.thermal)return '<div class="study-section">纯水热学模型</div>'+row('pKw(T)',fmt(2*r.pH,3))+row('电荷残差',sci(r.charge)+' mol/L')+'<p class="study-note">无其他分析组分；热量守恒见热学面板。</p>';
+   const closure=componentClosure(v.doses,r),full=studyLevel==='university';
+   return '<div class="study-section">分析组分总量（含液/固/气）</div>'+
+    (closure.length?closure.map(q=>row(esc(q.label+' 总量'),sci(q.input*1000)+' mmol')+
+     `<div class="study-row-detail"><span>总量 / 液相体积</span><span>${sci(q.input/V)} M</span></div>`+
+     (full?`<div class="study-row-detail"><span>求和 ${sci(q.calculated*1000)} mmol</span><span>Δ ${sci(q.error)} mol</span></div>`:'')).join(''):'<p class="study-note">仅水，无其他分析组分。</p>')+
+    '<div class="study-section">求解依据</div>'+row('pH',fmt(r.pH,4))+row('活度模型',v.activity==='davies'?'Davies':'理想')+
+    (full?row('归一化方程残差',sci(r.residual))+row('电荷残差 / M',sci(r.charge))+row('内部迭代',Number.isFinite(r.iterations)?String(r.iterations):'—')+row('活度外迭代',Number.isFinite(r.activityIterations)?String(r.activityIterations):'—'):'')+
+    '<p class="study-note">分析总浓度包含已形成的固相和气相，并非游离离子浓度。以同一平衡解检查物料、电荷守恒。</p>';
+ }
+ return '';
+}
+function renderStudy(v,r){
+ if(!document.body.classList.contains('study-'+studyLevel)){document.body.classList.remove('study-school','study-contest','study-university');document.body.classList.add('study-'+studyLevel);}
+ for(const b of document.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',String(b.dataset.level===studyLevel));
+ $('study-hint').textContent=studyHints[studyLevel];
+ const tabs=studyTabs[studyLevel];
+ if(!tabs.some(([k])=>k===tab))tab='species';
+ const tabsEl=document.querySelector('.analysis-tabs');
+ const key=studyLevel+'|'+tabs.map(([k])=>k).join('|');
+ if(tabsEl.dataset.key!==key){tabsEl.innerHTML=tabs.map(([k,t])=>`<button data-tab="${k}">${t}</button>`).join('');tabsEl.dataset.key=key;}
+ for(const b of tabsEl.querySelectorAll('[data-tab]')){
+   b.classList.toggle('active',b.dataset.tab===tab);
+   b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+ }
+ const baseline=studySteps.get(v.id);
+ const report=buildStudy(v.doses,r,baseline?.key===keyFor(v)?baseline:null);
+ equationPanel(report);
+ studySet($('analysis'),studyAnalysis(v,r,report));
+}
+$('reaction-all').addEventListener('toggle',()=>{if(!$('reaction-all').hidden)inspector();});
+$('equation-copy').onclick=async()=>{
+ if(!studyCopyText)return;
+ try{await navigator.clipboard.writeText(studyCopyText);toast('已复制当前方程式。');}
+ catch{
+  const t=document.createElement('textarea');t.value=studyCopyText;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch{}t.remove();toast(ok?'已复制当前方程式。':'浏览器未允许复制，请手动选中方程式。');
+ }
+};
+
 function inspector(){
   const v=selectedV(),r=entry(v);
   $('inspector-title').textContent=vName(v);
-  $('metrics').innerHTML=metric('pH',fmt(r?.pH))+(state.heat.items.length||thermalLock()?metric('温度 / ℃',fmt(tempFor(v),1)):'')+metric('体积 / mL',fmt(volume(v),1))+metric('固相种数',r?.status==='ok'?r.solid.length:'—')+metric('离子强度 / M',sci(r?.ionicStrength),true)+(v.gas?metric('CO₂(g) / mmol',r?.status==='ok'?fmt((r.gas?.[0]?.mol||0)*1000,4):'—',true)+metric('虚拟分压 / bar',fmt(r?.gas?.[0]?.partialPressure,4),true):'');
+  renderStudyMetrics(v,r);
   const st=!r?'求解中':r.status==='failed'?'计算失败':r.status==='empty'?'等待添加':'平衡已求解';
   $('status').textContent=(busy()?'◌ ':'● ')+(heatRun?(heatRun.power?'正在加热':'正在冷却'):thermalHot()?'热态 · 操作锁定':hand?'手持倾倒中':sequence?'连续滴加中':motion?'动画播放中':st);
   $('status').className='ready '+(busy()?'busy':r?.status==='failed'?'error':'');
@@ -1253,16 +1426,18 @@ function inspector(){
   if(r?.thermal)obs='纯水仍为中性；H⁺ 与 OH⁻ 浓度相等。pH 随温度改变。';
   if(hand)obs='正在转移工作液，右侧平衡数据为本次操作前的状态；松手后重新求解。';
   $('observation').innerHTML='<b>实验现象</b>'+esc(obs);
-  if(tab==='log')$('analysis').innerHTML=state.log.length?state.log.slice().reverse().map((l,i)=>row(esc(l),String(state.log.length-i).padStart(2,'0'))).join(''):'<p class="muted">尚无记录。</p>';
-  else if(r?.status!=='ok')$('analysis').innerHTML='<p class="muted">添加试剂并等待平衡计算。</p>';
-  else if(tab==='species')$('analysis').innerHTML=row('<small>物种</small>','<small>mol/L</small>')+r.aqueous.filter(q=>q.c>1e-12).map(q=>row(esc(q.label),sci(q.c))).join('');
-  else $('analysis').innerHTML='<p class="muted">平衡固相 / mol</p>'+(r.solid.length?r.solid.map(q=>row(esc(q.label),sci(q.mol))).join(''):'<p class="muted">无稳定候选固相</p>')+(v.gas?(r.gas||[]).map(q=>row(esc(q.label),sci(q.mol))).join(''):'')+'<p class="muted">饱和指数 SI = log₁₀(Q/K)</p>'+r.saturation.map(q=>row(esc(q.label),fmt(q.si,3))).join('');
+  renderStudy(v,r);
   const lines=r?.warnings||['当前为有限物种平衡模型。'];
   $('warnings').innerHTML=(r?.thermal?`<p>纯水 pH = pKw(T)/2；当前 pKw = ${fmt(waterPKw(tempFor(v)),3)}。</p>`:r?.status==='ok'?`<p>质量作用定律、分析组分及电荷守恒，固相互补约束；pH=${v.activity==='davies'?'−log₁₀ a(H⁺)':'−log₁₀ c(H⁺)'}。残差 ${sci(r.residual)}；电荷残差 ${sci(r.charge)} mol/L。</p>`:'')+lines.map(x=>'<p>· '+esc(x)+'</p>').join('');
   $('waste').innerHTML=`<p>单独废物批次：${state.waste.length}；不自动混合。</p>`+state.waste.slice(-12).reverse().map(w=>row(esc(w.label),Number.isInteger(w.massMg)&&w.massMg>=0?grams(w.massMg):w.ml===0?'固体批次':fmt(w.ml,2)+' mL')).join('')+`<p>累计虚拟排出 CO₂：${fmt(state.vented*1000,4)} mmol。</p>`;
   chart(v);
 }
-document.querySelector('.analysis-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q.dataset.tab===tab));inspector();}});
+document.querySelector('.analysis-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;inspector();}});
+document.querySelector('.study-levels').addEventListener('click',e=>{
+ const b=e.target.closest('[data-level]');if(!b||!Object.hasOwn(STUDY_LEVELS,b.dataset.level))return;
+ studyLevel=b.dataset.level;try{localStorage.setItem('openchemlab-study-level',studyLevel);}catch{}
+ inspector();measure();positionQuick();schedulePaint();
+});
 function refresh(force=false){
   repairSelection();
   $('lab-title').textContent=state.title;$('lab-hint').textContent=state.caption;
@@ -1292,9 +1467,9 @@ $('menu-btn').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('menu-btn').setA
 function closeMenu(){$('menu').hidden=true;$('menu-btn').setAttribute('aria-expanded','false');}
 $('safety').onclick=()=>{closeMenu();$('safety-dialog').showModal();};
 $('reset').onclick=()=>{closeMenu();confirmBox('新建实验','当前实验可通过撤销恢复。建议先导出重要记录。',()=>resetState(fresh(),'新建实验'));};
-$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5.1',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5.2',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{closeMenu();$('file').click();};
-$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5','openchemlab/0.5.1'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
+$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5','openchemlab/0.5.1','openchemlab/0.5.2'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
 function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
 function addStock(r,pos=null){
   if(!ensureFree())return;

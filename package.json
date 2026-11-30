@@ -1,1 +1,1 @@
-{"name":"openchemlab","version":"0.5.1","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.js","dev":"python3 -m http.server 8000 --directory docs"},"engines":{"node":">=20"}}
+{"name":"openchemlab","version":"0.5.2","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.js","dev":"python3 -m http.server 8000 --directory docs"},"engines":{"node":">=20"}}

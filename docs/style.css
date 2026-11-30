@@ -59,3 +59,32 @@
 .library-foot #heat-guide{margin-top:6px}.heat-panel{border-color:#b7d4c4}.heat-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}.heat-head button{font-size:11px;padding:5px 8px}.heat-head small{display:block;margin-top:3px}.heat-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0 12px}.heat-stats>div{background:#f3f7f1;border:1px solid #dce8df;border-radius:8px;padding:9px}.heat-stats small{display:block;font-size:10px}.heat-stats strong{display:block;font-size:22px;letter-spacing:-.6px;color:#296858;margin-top:4px;font-variant-numeric:tabular-nums}.heat-message{color:#678174;font-size:11px;line-height:1.5;margin-top:8px}.heat-panel details{margin-top:10px;padding-top:8px;border-top:1px solid #e0eae2}.heat-panel summary{font-size:12px;cursor:pointer}.heat-panel #heat-chart svg{width:100%;max-height:155px;display:block;margin:8px 0}.heat-panel #heat-ledger{font-size:11px;color:#597c6e}.heat-active #context{display:none}.heat-panel .ctx-fields label{min-width:86px}.heat-panel .ctx-fields button{font-size:11px}.heat-active .hint-line{padding-top:10px}@media(max-width:600px){.heat-stats strong{font-size:16px}.heat-stats>div{padding:6px}.heat-panel .ctx-fields{gap:5px}.heat-panel .ctx-fields label{min-width:85px}}
 
 .heat-setup{margin-bottom:5px}#heat-links{line-height:1.5}.heat-panel .heat-setup label{min-width:120px}.heat-panel #heat-chart{min-height:25px}
+
+/* Three pedagogical views share one chemical state and one solver. */
+.study-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 11px 4px;gap:3px;padding:3px;background:#edf3ef;border:1px solid #e0e9e1;border-radius:8px}
+.study-levels button{padding:7px 2px;border:0;background:transparent;font-size:12px;border-radius:5px;color:#648578;font-weight:600;white-space:nowrap}
+.study-levels button[aria-pressed=true]{background:#fff;color:#246c5d;box-shadow:0 1px 3px #315b4820}
+.study-hint{padding:4px 12px 10px;font-size:11px;color:#6e887e;line-height:1.5}
+.reaction-panel{padding:11px 12px 12px;border-top:1px solid #e0e9e1;border-bottom:1px solid #e0e9e1;min-width:0}
+.reaction-heading{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.reaction-heading h3{font-size:14px;color:#315f55;margin:0}
+.reaction-heading button{font-size:10px;padding:4px 7px;color:#5a8274}
+.reaction-scope{font-size:10px;color:#758b82;line-height:1.5;margin:6px 0 8px}
+.reaction-group{font-size:10px;font-weight:650;letter-spacing:.04em;color:#718b80;margin:10px 0 5px}
+.reaction-card{background:#f7faf6;border:1px solid #e0e9e1;border-radius:7px;padding:8px;margin:5px 0;overflow-wrap:anywhere}
+.reaction-card.process{border-left:3px solid #68ab95;background:#f3f8f3}
+.reaction-card small{font-size:10px;color:#65877a;display:block;line-height:1.5}
+.reaction-card .eq-title{font-size:11px;font-weight:650;color:#315f52;margin-bottom:5px}
+.reaction-card .formula-line{font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:13px;font-weight:600;line-height:1.65;color:#244f46;white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.reaction-card .eq-note{font-size:10px;color:#70877e;line-height:1.55;margin-top:5px}
+.reaction-card .eq-constant{font-size:11px;color:#567b6d;font-variant-numeric:tabular-nums;margin-top:5px}
+.reaction-card .molecular-line{margin:5px 0;padding-bottom:5px;border-bottom:1px dashed #d6e3da}
+.reaction-panel details{margin-top:8px;font-size:11px;color:#527d6e}
+.reaction-panel summary{cursor:pointer;font-weight:600;line-height:1.5}
+.reaction-notice{font-size:11px;color:#6b8479;line-height:1.6;margin:7px 0}
+.study-section{font-size:11px;font-weight:650;color:#557b6e;margin:9px 0 4px}
+.study-row-detail{display:flex;justify-content:space-between;align-items:baseline;gap:5px;font-size:10px;color:#71897e;padding:3px 0 5px;border-bottom:1px solid #e8eee8;overflow-wrap:anywhere}
+.inspector .analysis-tabs{display:flex;flex-wrap:wrap}.inspector .analysis-tabs button{flex:1 0 auto;min-width:0;font-size:11px;padding:8px 4px}
+.inspector #analysis{overflow-wrap:anywhere;min-width:0}.study-school #warnings{font-size:11px}
+.inspector .study-note{font-size:11px;color:#72897e;line-height:1.55}
+@media(min-width:901px){body:not(.focus-lab).study-contest .layout,body:not(.focus-lab).study-university .layout{grid-template-columns:clamp(158px,15vw,216px) minmax(0,1fr) clamp(240px,24vw,340px)}}
