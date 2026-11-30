@@ -17,7 +17,16 @@ function linear(A,b){
 export function inventory(doses){
   let volume=0;const totals={};
   for(const d of doses){
-    const r=byReagent[d.id];
+    if(d.id==='__inventory'){
+      if(!Number.isFinite(d.ml)||d.ml<=0||!d.totals||typeof d.totals!=='object'||Array.isArray(d.totals))throw Error('无效组分库存');
+      volume+=d.ml/1000;
+      for(const [k,n] of Object.entries(d.totals)){
+        if(!Object.hasOwn(components,k)||!Number.isFinite(n)||n<0)throw Error('无效组分量');
+        totals[k]=(totals[k]||0)+n;
+      }
+      continue;
+    }
+    const r=Object.hasOwn(byReagent,d.id)?byReagent[d.id]:null;
     if(!r||!Number.isFinite(d.ml)||!Number.isFinite(d.m)||d.ml<=0||d.m<0)throw Error('无效试剂记录');
     volume+=d.ml/1000;
     for(const [k,a] of Object.entries(r.basis)) totals[k]=(totals[k]||0)+a*d.m*d.ml/1000;
