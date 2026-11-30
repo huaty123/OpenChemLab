@@ -1,92 +1,82 @@
 # OpenChemLab · 开放化学实验室
 
-**v0.1.0 / 可运行的工程起点（实验性教学模拟器）**
+**v0.2.0 / 动态实验与高级水溶液平衡（实验性教学模拟器）**
 
-目标：中文、开源、2D、可自由操作的虚拟化学实验室；长期支持中学、竞赛和大学化学。当前版本是首个真实水溶液平衡计算原型，不是 NB 实验室的复制品，也不是成熟科研软件。所有器材图形为原创 SVG。
+目标：中文、开源、2D、自由操作，逐步支持中学、竞赛和大学化学。本项目使用原创仪器图形，并非 NB 实验室的复制品。当前版是在 v0.1 的基础上升级，不是成熟科研软件。
 
-## 立即运行
+## 运行和升级
 
-- 单文件预览：运行 `python tools/build_preview.py` 生成 `OpenChemLab-preview.html`，随后用浏览器打开，不需要安装依赖。单文件使用内嵌 Worker，浏览器不允许 Worker 时回退至主线程。
-- 开发版本：进入仓库目录，执行 `python -m http.server 8000 --directory docs`，打开 `http://localhost:8000/`。不需要 npm install、API 密钥或服务端数据库。开发版采用 ES Modules，不建议直接双击 `docs/index.html`（浏览器可能禁止 file:// 模块）。
-- 数值测试：Node.js 20+，执行 `npm test`。
-- 建议使用近期 Chrome、Edge 或 Firefox。当前只在 Chromium 自动化环境检查了单文件交互；未实测全部浏览器、真机或 GitHub Pages 线上部署。
+- 单文件预览：运行 `python tools/build_preview.py` 生成 `OpenChemLab-preview.html`，用浏览器打开，不需要安装依赖。单文件使用内嵌 Worker；受限时回退至主线程。
+- 开发版本：仓库目录中运行 `python -m http.server 8000 --directory docs`，打开 `http://localhost:8000/`；不要直接双击模块化的 `docs/index.html`。
+- 数值测试：Node.js 20+，执行 `npm test`。无需 npm install。
+- 之前的 GitHub Pages 仓库可直接升级：将压缩包中 OpenChemLab 文件夹内部的文件按原路径覆盖到原仓库根目录（尤其是整个 `docs/`），提交到 `main`。不要创建第二层 OpenChemLab 或将 ZIP 直接上传为网站。已有 Pages 设置 `main` / `/docs` 不必改变。
+- 新仓库：在 Settings → Pages → Build and deployment 选择 Deploy from a branch → `main` → `/docs` → Save。
+- 原 v0.1 浏览器存档在可用时会自动读取并迁移；旧版实验 JSON 仍能导入。新版导出格式为 `openchemlab/0.2`。请在升级前导出重要实验。
+- 当前仅对单文件版本做了 Chromium 自动化交互检查，未实测线上 GitHub Pages、所有浏览器或真机性能。
 
-## GitHub Pages 发布
+官方 Pages 文档：https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
 
-1. 创建一个名为 `OpenChemLab` 的 GitHub 仓库。
-2. 将本项目文件（包括 `docs/`、`tests/`、`.github/`、`package.json` 等）放在仓库根目录，不要把外层压缩包当作网站文件。
-3. 在 Settings → Pages → Build and deployment 中选择 **Deploy from a branch**。
-4. Branch 选择 `main`，文件夹选择 `/docs`，点击 Save。
-5. 部署成功后访问 `https://你的用户名.github.io/OpenChemLab/`。实际地址以 Pages 页面显示为准。
+## 实验操作
 
-GitHub 官方文档：https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+1. 选择或拖入试剂，设定储备液浓度和总体积。
+2. 点击“倾倒加入”或“逐滴加入”观看瓶体倾转、流线、滴管、液位上升；拖入试剂也触发倾倒动画。
+3. 添加烧杯、锥形瓶或试管；点击或拖动器材可选中、移动。最多 6 个容器。搅拌按钮呈现玻璃棒及波动液面。
+4. 平衡求解完成后，颜色与固相库存渐变；固相新增时显示颗粒悬浮、沉降，减少时显示溶解过渡。不存在可靠结果时不虚构生成物。
+5. 气液实验必须启用“虚拟 100 mL CO₂ 气相”模型。气相增量为正时显示上升气泡作为气液转移示意。固定气相容积与容器实际容量无关，不模拟气体逸散、空气交换和成核。启用气相时暂不允许容器间转移。
+6. 分别选择 Davies 活度近似（新容器默认）或理想溶液（保留旧存档默认）。高离子强度时模型会警告或拒绝输出。
+7. 查看 pH、离子强度、物种浓度、固相物质的量、饱和指数、CO₂ 气相量及分压，及计算依据。
+8. 动画可关闭或调整后续操作的播放速度（0.5× / 1× / 2×）；系统开启减少动态效果时默认关闭。所有动画的时长都不是实验反应速率。逐滴播放当前剂量整体计算一次终态。
+9. 撤销、重做、导出/导入实验、本地自动保存；独立配平器支持唯一正整数解（输入已知反应物和生成物）。
 
-也可以用 Git（将 USER 替换成自己的 GitHub 用户名）：
+## 八项探索实验
 
-```bash
-git init -b main
-git add .
-git commit -m "Initialize OpenChemLab v0.1"
-git remote add origin https://github.com/USER/OpenChemLab.git
-git push -u origin main
-```
-
-需要用户自行创建仓库并完成身份验证。此压缩包不包含任何凭据。
-
-## 使用方式
-
-- 从左侧选择试剂，在工作台下方设置浓度和体积，点击“加入试剂”；桌面端也可直接拖动试剂到容器（未选中的试剂使用其默认浓度）。
-- 点击或拖动烧杯、锥形瓶，改变选择及位置。最多 6 个容器。手机端采用点选试剂后添加方式。
-- 使用“转移全部体系”把某一容器内的所有分析组分、液体和固相转到另一个容器，再求新平衡；不是过滤或倾析。
-- 在右侧查看 pH、离子强度、物种浓度、固相物质的量、饱和指数及数值残差。
-- pH 曲线使用当前容器最近 16 个试剂记录前缀的平衡值，不是反应动力学曲线；容器合并后也不是实际时间轨迹。
-- 可撤销、重做、导出 JSON 实验记录、导入记录。本地浏览器允许 localStorage 时自动保存；导出文件适合备份。
-- 方程式配平器：填写已知反应物及生成物；如 `MnO4^- + Fe^2+ + H^+ -> Mn^2+ + Fe^3+ + H2O`。支持圆括号、方括号、水合物和明确的离子电荷。仅在有唯一正整数比例解时给出结果，不推断生成物或反应可行性。
-
-## 建议探索
-
-| 内置案例 | 重点 |
+| 案例 | 模型重点 |
 | --- | --- |
-| 弱酸滴定 | 25 mL 0.05 M 醋酸，添加 12.5 mL 0.05 M NaOH，半当量点约 pH 4.76 |
-| 卤化银竞争沉淀 | 在 Cl−/Br−/I− 混合体系中逐步加入 AgNO3，比较多种固相 |
-| 沉淀与络合 | 银盐与氯化钠混合后，加入氨水，观察银氨络合对 AgCl 溶解的影响 |
-| 碳酸体系 | 加酸后比较 CO3、HCO3、溶解 CO2；模型不允许 CO2 逸出 |
-| 多固相竞争 | 钡、钙、碳酸根、硫酸根共同参与相平衡 |
-| 铜氨体系（简化） | 观察 Cu(OH)2 和四氨合铜的竞争，注意中间络合物未收录 |
+| 弱酸滴定 | 酸碱、电荷守恒、缓冲 |
+| 卤化银竞争沉淀 | 同时求解 AgCl / AgBr / AgI |
+| 沉淀与络合 | AgCl 与银氨配离子 |
+| 碳酸体系 | 多级电离（封闭液相） |
+| 多固相竞争 | 钡、钙、碳酸根及硫酸根 |
+| 铜氨体系（简化） | 水解、络合、沉淀 |
+| 两性氢氧化铝 | 多级水解、无定形 Al(OH)3、Al(OH)4- |
+| 碳酸盐与酸 · CO2 | 亨利定律、虚拟固定气相、碳守恒 |
 
-以上为虚拟模型探索用例，不是现实实验操作或安全指导。
+这些是虚拟模型探索用例，并非现实实验操作指南。推荐从预设开始，观察浓度、相库存、pH 与动画的关系。
 
 ## 工程结构
 
-```text
+```
 OpenChemLab/
 ├── docs/                         # GitHub Pages 发布目录
-│   ├── index.html                # 语义化中文界面
-│   ├── style.css                  # 响应式原创界面
-│   ├── app.js                     # 交互、状态、SVG、存档
+│   ├── index.html
+│   ├── style.css
+│   ├── app.js                     # 交互、动画、SVG / Canvas、状态
 │   └── chemistry/
 │       ├── data.js                # 试剂、物种、固相和常数
-│       ├── equilibrium.js         # 联立平衡求解器
-│       ├── balance.js             # BigInt 有理数配平
+│       ├── equilibrium.js         # 耦合平衡、Davies、CO2 气相
+│       ├── balance.js             # 精确有理数配平
 │       └── worker.js              # 独立化学计算线程
-├── tests/equilibrium.test.js      # 数值及配平回归测试
-├── tools/build_preview.py         # 构建无依赖单文件预览
-├── .github/workflows/test.yml     # GitHub Actions 自动测试
+├── tests/equilibrium.test.js      # 17 组数值和配平回归测试
+├── tools/build_preview.py
+├── .github/workflows/test.yml
 ├── ARCHITECTURE.md
 ├── SOURCES.md
 ├── ROADMAP.md
+├── CHANGELOG.md
 ├── package.json
 └── LICENSE
 ```
 
-## 重要科学边界
+## 科学边界（请阅读）
 
-- 25 °C、理想溶液、体积可加、完全混合、固定液相总分析组分。未采用活度系数校正；高离子强度会造成明显误差。
-- 19 种试剂、25 个水溶液物种、13 个候选固相；这些是**模型条目**，不表示可覆盖所有真实反应或已完成系统性实验验证。
-- 不包含气液平衡、反应动力学、氧化还原、真实混合过程、温度变化、全部络合和矿物相、有机合成、仪器光谱等。
-- 对已收录的平衡方程同时求解，未知物种无法自动发现。如果数值不收敛，界面报告失败；如果缺少数据，即便收敛也不能证明是真实体系的完整结果。
-- 目前没有接入 PHREEQC、Reaktoro、Cantera 或 RDKit；后续接入需要独立的数据库映射、测试、许可审查及性能验证。
-- 颜色、液面、沉淀颗粒仅为 2D 示意；不表示精确的光谱、浊度或沉积体积。
-- 不是实验安全指导，也不得据此安排现实化学实验。
+- 25 °C，充分混合，体积可加，水活度为 1；以分析组分库存计算平衡，而不是实际微观机制或动力学。
+- 21 种试剂、38 个水溶液物种、14 个候选固相和 1 个可选气相物种。数据集不完整，绝非支持所有真实化学反应。
+- Davies 近似在稀至中等离子强度下使用；I > 0.1 mol/L 提示误差可能较大，I > 0.5 mol/L 拒绝输出。理想模型无活度修正。
+- 气相只计算 CO₂；固定虚拟气相 100 mL 与亨利定律近似，不模拟真实容器压力、泡核生成、开放逸散和传质动力学；不得用于真实密闭设备的判断。
+- 铝氢氧化物选用新鲜无定形相，忽略晶型转化、聚合及未收录的物种。铜氨体系仍缺少完整中间络合物。
+- 数值收敛只意味着模型内方程得到解，并不意味着现实体系完整或预测已被实验证实。
+- 粒子数、动画颜色和速度是定性可视化，不是测得的浊度、沉积体积、光谱、真实速率。
+- 尚未实现热量、氧化还原、开放气液输运、过滤、加热、燃烧、有机合成或实际仪器光谱。PHREEQC、Reaktoro、Cantera 等完整求解器尚未接入。
+- 不得用作现实化学实验、压力安全或科研决策的唯一依据。
 
-详细算法、数据来源和发展计划见 `ARCHITECTURE.md`、`SOURCES.md` 与 `ROADMAP.md`。
+详见 `ARCHITECTURE.md`、`SOURCES.md`、`CHANGELOG.md` 和 `ROADMAP.md`。

@@ -27,7 +27,29 @@ export function inventory(doses){
 // Generic simultaneous mass-action equations and complementarity active set.
 // Unknowns: log10 free component concentrations, log10 H+, and solid amounts.
 // No sequential stoichiometric consumption / no reaction ordering by database.
-export function solve(doses){
+// Davies: log10 γ_i = -A z_i² (sqrt(I)/(1+sqrt(I)) - 0.3 I).
+export function logGamma(z,I){
+  const q=Math.sqrt(Math.max(0,I));
+  return -.509*z*z*(q/(1+q)-.3*I);
+}
+const KH=.034; // mol L^-1 bar^-1, approximate water density 1 kg/L at 25 C.
+const RT=.08314462618*298.15; // L bar mol^-1
+const VG=.100; // fixed virtual connected headspace (L).
+export function solve(doses,options={}){
+  const opts={gas:options.gas===true,activity:options.activity==='davies'?'davies':'ideal'};
+  if(opts.activity==='ideal')return solveAt(doses,opts,0);
+  let I=0;
+  for(let k=0;k<45;k++){
+    const r=solveAt(doses,opts,I);
+    if(r.status!=='ok')return r;
+    if(r.ionicStrength>.5)return {...r,status:'failed',aqueous:[],solid:[],gas:[],saturation:[],pH:null,ionicStrength:null,warnings:['离子强度超过 Davies 模型适用上限 0.5 mol/L；请稀释或选择理想模型（仅示意）。']};
+    const d=Math.abs(r.ionicStrength-I);
+    if(d<Math.max(1e-10,1e-6*r.ionicStrength))return {...r,activityIterations:k+1};
+    I=.45*I+.55*r.ionicStrength;
+  }
+  return {status:'failed',aqueous:[],solid:[],gas:[],saturation:[],warnings:['Davies 活度外迭代未收敛，不返回预测结果。']};
+}
+function solveAt(doses,options,I){
   const {volume,totals}=inventory(doses);
   if(!volume)return {status:'empty',volume:0,aqueous:[],solid:[],saturation:[],warnings:[]};
   const keys=Object.keys(components).filter(k=>totals[k]>1e-20);
@@ -38,7 +60,14 @@ export function solve(doses){
   const scale=[Math.max(1e-7,...T.map((v,i)=>Math.abs(v*components[keys[i]].z))),...T];
   const allowed=s=>Object.keys(s.basis).every(k=>keys.includes(k));
   const vec=s=>[s.h,...keys.map(k=>s.basis[k]||0)];
-  const aq=species.filter(allowed).map(s=>({...s,v:vec(s)}));
+  const chargeOf=s=>s.h+Object.entries(s.basis).reduce((v,[k,a])=>v+components[k].z*a,0);
+  const aq=species.filter(allowed).map(s=>({...s,z:chargeOf(s),v:vec(s),logK:s.logK-(options.activity==='davies'?logGamma(chargeOf(s),I):0)}));
+  // Gas-phase moles / liquid volume are included in the same conservation equations.
+  // CO2* ≈ KH pCO2 ; n_g = pCO2 VG / RT. Neutral CO2 gas has no charge.
+  if(options.gas&&keys.includes('C')){
+    const g={id:'CO2gas',label:'CO₂(g)',basis:{C:1},h:2,z:0,gas:true,logK:16.68+Math.log10(VG/(RT*KH*volume))};
+    aq.push({...g,v:vec(g)});
+  }
   const phases=solids.filter(allowed).map(s=>({...s,v:vec(s),
     unit:Math.min(...Object.entries(s.basis).map(([k,a])=>totals[k]/volume/a))}));
   const si=(p,x)=>dot(p.v,x)+p.offset-p.logKsp;
@@ -134,16 +163,19 @@ export function solve(doses){
   if(!valid||!x)return {status:'failed',volume:volume*1000,aqueous:[],solid:[],saturation:[],warnings:['求解未收敛或相集合不确定：不输出伪造的实验结果。'],iterations};
   const ev=evalState(x,active,false);
   const aqueous=aq.map((s,i)=>({id:s.id,label:s.label,c:ev.concentrations[i],mol:ev.concentrations[i]*volume,
-    z:s.h+Object.entries(s.basis).reduce((v,[k,a])=>v+components[k].z*a,0),color:s.color})).sort((a,b)=>b.c-a.c);
+    z:s.z,color:s.color,gas:s.gas,activity:ev.concentrations[i]*10**(options.activity==='davies'?logGamma(s.z,I):0)})).filter(s=>!s.gas).sort((a,b)=>b.c-a.c);
+  const gas=aq.map((s,i)=>({id:s.id,label:s.label,mol:ev.concentrations[i]*volume,gas:s.gas})).filter(s=>s.gas).map(s=>({...s,partialPressure:s.mol*RT/VG}));
   const solid=active.map((p,i)=>({id:p.id,label:p.label,mol:Math.max(0,x[N+i]*p.unit*volume),color:p.color})).filter(p=>p.mol>1e-13);
   const saturation=phases.map(p=>({id:p.id,label:p.label,si:si(p,x.slice(0,N)),present:solid.some(s=>s.id===p.id)}));
   const ionicStrength=.5*aqueous.reduce((s,p)=>s+p.c*p.z*p.z,0);
   const charge=aqueous.reduce((s,p)=>s+p.c*p.z,0);
-  const warnings=['25 °C、理想溶液、瞬时充分混合；仅计算已录入物种的平衡。','封闭液相：溶解 CO₂ 不逸出；不模拟速率、气相或真实反应机理。'];
-  if(ionicStrength>.01)warnings.push('离子强度超过 0.01 mol/L：未修正活度，定量误差可能明显。');
-  if(keys.includes('Cu'))warnings.push('铜氨体系只收录四氨配离子及氢氧化铜，遗漏中间络合物、水解和其他铜固相。');
+  const warnings=[`25 °C、${options.activity==='davies'?'Davies 活度近似':'理想溶液'}、充分混合；仅计算已录入物种的平衡。`,options.gas?'固定 100 mL 虚拟气相（仅 CO₂），不模拟空气交换、压力安全或气泡成核。':'封闭液相：溶解 CO₂ 不逸出。','动画为平衡态过渡示意，不代表实际反应速率或机理。'];
+  if(options.activity==='ideal'&&ionicStrength>.01)warnings.push('离子强度超过 0.01 mol/L：未修正活度，定量误差可能明显。');
+  if(options.activity==='davies'&&ionicStrength>.1)warnings.push('离子强度超过 0.1 mol/L：Davies 近似误差可能较大。');
+  if(keys.includes('Al'))warnings.push('铝体系采用新鲜无定形 Al(OH)₃，未计晶型老化、聚合物种及全部络合物。');
+  if(keys.includes('Cu'))warnings.push('铜氨体系缺少中间氨络合物及其他铜固相，水解采用简化物种集。');
   if(keys.includes('Ag'))warnings.push('银体系未包含卤素络合物、光化学和全部固相。');
   if(keys.includes('Mg')&&keys.includes('C')||keys.includes('Cu')&&keys.includes('C'))warnings.push('存在未收录的金属碳酸盐，不能保证实际稳定相。');
-  return {status:'ok',volume:volume*1000,pH:-x[0],aqueous,solid,saturation,ionicStrength,charge,
-    residual:norm(ev.R),iterations,warnings,model:'ideal-aqueous-v0.1',totals};
+  return {status:'ok',volume:volume*1000,pH:-x[0],aqueous,solid,gas,saturation,ionicStrength,charge,
+    residual:norm(ev.R),iterations,warnings,model:'aqueous-v0.2-'+options.activity,gasMode:options.gas,activityModel:options.activity,totals};
 }

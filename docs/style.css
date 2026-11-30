@@ -3,3 +3,17 @@
 @media(max-width:920px){.layout{grid-template-columns:205px minmax(0,1fr)}.right{grid-column:1/-1}.right .analysis{max-height:250px}.top-center{display:none}.dose-fields{grid-template-columns:1fr 1fr auto}.dose-fields button{grid-column:auto}}
 @media(max-width:620px){.top{height:auto;min-height:65px;flex-wrap:wrap;padding:10px}.brand{font-size:17px}.brand small{font-size:9px}.logo{width:36px;height:36px}.top-actions{margin-left:auto}.top-actions button{font-size:11px;padding:5px}.top-actions button span{display:none}.layout{display:flex;flex-direction:column;padding:8px;gap:10px}.center{width:100%;order:1}.left{width:100%;order:2}.right{width:100%;order:3}.reagents{grid-template-columns:repeat(4,minmax(0,1fr));max-height:260px}.bench{height:350px}.vessel{width:116px;height:162px}.vessel svg{width:102px;height:122px}.dose-fields{grid-template-columns:1fr 1fr}.dose-fields button{grid-column:1/-1}.bottom-grid{grid-template-columns:1fr}.top-model{display:none}.toolbar button{padding:7px;font-size:11px}footer{display:block;font-size:10px}.reagent{min-height:75px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* v0.2: action animation layer and explicit physical-model controls */
+#effects{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#motion-label{position:absolute;top:11px;right:12px;max-width:62%;font-size:11px;font-weight:650;letter-spacing:.2px;color:#215d54;background:#f7fbf9eb;border:1px solid #c7ddd5;border-radius:20px;padding:5px 10px;pointer-events:none;z-index:4;display:none}
+#motion-label.visible{display:block}
+.bench-tag{z-index:2}.bench-foot{z-index:4}
+.model-controls{margin-top:12px;padding-top:10px;border-top:1px solid #e5eeeb;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,.65fr);gap:8px}
+.model-controls label{font-size:10px;color:#6e8581;display:block;min-width:0}
+.model-controls select{font-size:11px;margin-top:4px;padding:7px 5px;background:#f8fbfa}
+.dose-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto}
+.secondary{background:#edf6f2;color:#236e60;border-color:#c6ddd5;font-weight:650}
+.vessel{z-index:1}.vessel.selected{z-index:2}
+@media(max-width:1150px){.dose-fields{grid-template-columns:1fr 1fr}.dose-fields button{grid-column:auto}}
+@media(max-width:620px){.model-controls{grid-template-columns:1fr 1fr}.model-controls label:last-child{grid-column:1/-1}.dose-fields button{grid-column:auto}#motion-label{top:36px;font-size:10px;max-width:80%}.bench{height:360px}}

@@ -1,4 +1,4 @@
-// OpenChemLab v0.1 — ideal dilute aqueous equilibrium, 25 °C.
+// OpenChemLab v0.2 — aqueous equilibrium with optional Davies activities, 25 °C.
 // All constants are rounded teaching values; see SOURCES.md.
 // Basis: conserved analytical components plus H+ (solvent H2O implicit).
 export const components = {
@@ -6,7 +6,7 @@ export const components = {
   Br:{label:'Br⁻',z:-1}, I:{label:'I⁻',z:-1}, NO3:{label:'NO₃⁻',z:-1},
   C:{label:'CO₃²⁻',z:-2}, Ac:{label:'CH₃COO⁻',z:-1}, N:{label:'NH₃',z:0},
   S:{label:'SO₄²⁻',z:-2}, Ag:{label:'Ag⁺',z:1}, Ca:{label:'Ca²⁺',z:2},
-  Ba:{label:'Ba²⁺',z:2}, Mg:{label:'Mg²⁺',z:2}, Cu:{label:'Cu²⁺',z:2}
+  Ba:{label:'Ba²⁺',z:2}, Mg:{label:'Mg²⁺',z:2}, Cu:{label:'Cu²⁺',z:2}, Al:{label:'Al³⁺',z:3}
 };
 const aq=(id,label,basis,h,logK,color=null)=>({id,label,basis,h,logK,color});
 export const species = [
@@ -19,7 +19,20 @@ export const species = [
   aq('HSO4','HSO₄⁻',{S:1},1,1.99),
   aq('AgNH3','[Ag(NH₃)]⁺',{Ag:1,N:1},0,3.31),
   aq('AgNH32','[Ag(NH₃)₂]⁺',{Ag:1,N:2},0,7.22),
-  aq('CuNH34','[Cu(NH₃)₄]²⁺',{Cu:1,N:4},0,13.23,'#2443ba')
+  aq('CuNH34','[Cu(NH₃)₄]²⁺',{Cu:1,N:4},0,13.23,'#2443ba'),
+  // PHREEQC phreeqc.dat: Al3+ + nH2O = Al(OH)n^(3-n) + nH+.
+  aq('AlOH','AlOH²⁺',{Al:1},-1,-5.00),
+  aq('AlOH2','Al(OH)₂⁺',{Al:1},-2,-10.1),
+  aq('AlOH3aq','Al(OH)₃(aq)',{Al:1},-3,-16.9),
+  aq('AlOH4','Al(OH)₄⁻',{Al:1},-4,-22.7),
+  aq('AlSO4','AlSO₄⁺',{Al:1,S:1},0,3.5),
+  aq('AlSO42','Al(SO₄)₂⁻',{Al:1,S:2},0,5.0),
+  aq('AlHSO4','AlHSO₄²⁺',{Al:1,S:1},1,0.46+1.99),
+  aq('CuOH','CuOH⁺',{Cu:1},-1,-8.0),
+  aq('CuOH2aq','Cu(OH)₂(aq)',{Cu:1},-2,-13.68),
+  aq('CuOH3','Cu(OH)₃⁻',{Cu:1},-3,-26.90),
+  aq('CuOH4','Cu(OH)₄²⁻',{Cu:1},-4,-39.60),
+  aq('CuSO4aq','CuSO₄(aq)',{Cu:1,S:1},0,2.31)
 ];
 const solid=(id,label,basis,h,logKsp,offset,color)=>({id,label,basis,h,logKsp,offset,color});
 export const solids=[
@@ -36,7 +49,9 @@ export const solids=[
   solid('CaOH2','Ca(OH)₂',{Ca:1},-2,-5.19,-28,'#f6f3ed'),
   solid('CuOH2','Cu(OH)₂',{Cu:1},-2,-19.32,-28,'#52a5d1'),
   // Ag2O: Ag2O + H2O ⇌ 2Ag+ + 2OH− ; K ≈ (2e-8)^2.
-  solid('Ag2O','Ag₂O',{Ag:2},-2,-15.42,-28,'#77584b')
+  solid('Ag2O','Ag₂O',{Ag:2},-2,-15.42,-28,'#77584b'),
+  // Fresh amorphous Al(OH)3: acid dissolution logK 10.8; Ksp = 10^(10.8-42).
+  solid('AlOH3s','Al(OH)₃(am)',{Al:1},-3,-31.2,-42,'#f4f3ed')
 ];
 const reagent=(id,label,name,category,basis,stock=.05,color='#c8e4ec')=>({id,label,name,category,basis,stock,color});
 export const reagents=[
@@ -58,7 +73,9 @@ export const reagents=[
   reagent('CaCl2','CaCl₂','氯化钙','金属盐',{Ca:1,Cl:2}),
   reagent('BaCl2','BaCl₂','氯化钡','金属盐',{Ba:1,Cl:2}),
   reagent('MgCl2','MgCl₂','氯化镁','金属盐',{Mg:1,Cl:2}),
-  reagent('CuSO4','CuSO₄','硫酸铜','金属盐',{Cu:1,S:1},.05,'#65a9df')
+  reagent('CuSO4','CuSO₄','硫酸铜','金属盐',{Cu:1,S:1},.05,'#65a9df'),
+  reagent('AlCl3','AlCl₃','氯化铝','金属盐',{Al:1,Cl:3},.01),
+  reagent('Al2SO4','Al₂(SO₄)₃','硫酸铝','金属盐',{Al:2,S:3},.005)
 ];
 export const byReagent=Object.fromEntries(reagents.map(r=>[r.id,r]));
 export const presets=[
@@ -67,5 +84,7 @@ export const presets=[
  {id:'complex',title:'沉淀与络合',subtitle:'AgCl ⇌ 银氨配离子',steps:[['AgNO3',10,.005],['NaCl',10,.005]],suggest:'加入氨水，观察沉淀是否溶解。'},
  {id:'carbonate',title:'碳酸体系',subtitle:'多级质子化 · 封闭液相',steps:[['Na2CO3',25,.02]],suggest:'逐步加入 HCl，观察 CO₃²⁻、HCO₃⁻ 和溶解 CO₂ 的分布。'},
  {id:'calcium',title:'多固相竞争',subtitle:'BaSO₄ / CaCO₃',steps:[['BaCl2',10,.01],['CaCl2',10,.01],['Na2CO3',10,.01]],suggest:'加入 Na₂SO₄，观察相平衡重新分配。'},
- {id:'copper',title:'铜离子与氨水',subtitle:'氢氧化物 · 络合近似',steps:[['CuSO4',10,.01]],suggest:'加入少量氨水，再增加氨水用量，观察蓝色物种和沉淀。'}
+ {id:'copper',title:'铜离子与氨水',subtitle:'氢氧化物 · 络合近似',steps:[['CuSO4',10,.01]],suggest:'加入少量氨水，再增加氨水用量，观察蓝色物种和沉淀。'},
+ {id:'amphoteric',title:'两性氢氧化铝',subtitle:'水解 · 沉淀 · 过量碱',steps:[['AlCl3',10,.01]],suggest:'选择 NaOH，先少量加入，再继续加过量碱，比较 Al(OH)₃(am) 与 Al(OH)₄⁻。'},
+ {id:'gas',title:'碳酸盐与酸 · CO₂',subtitle:'气液平衡 · 亨利定律',gas:true,steps:[['Na2CO3',25,.02]],suggest:'添加 HCl，观察计算出的 CO₂ 气相增量及气泡示意；气体保留在虚拟 100 mL 气相中。'}
 ];

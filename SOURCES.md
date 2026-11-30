@@ -25,3 +25,19 @@
   https://pubs.usgs.gov/tm/06/a43/
 
 对于正式竞赛或大学定量用途，需要更一致的热力学数据库和交叉验证。当前颜色为教学示意，不是来源数据中的光谱量。
+
+## v0.2 新增参数
+
+- PHREEQC `phreeqc.dat`（读取其中少量常数，并未集成软件或整库）：
+  https://github.com/phreeqc-dev/phreeqc/blob/master/database/phreeqc.dat
+  - Al3+ + n H2O ⇌ Al(OH)n^(3-n) + n H+：log K = -5.00, -10.1, -16.9, -22.7。
+  - AlSO4+ / Al(SO4)2-：log beta 3.5 / 5.0；Al3+ + HSO4-：log K 0.46，与 HSO4 质子化常数组合。
+  - 无定形 Al(OH)3 酸溶解 log K 10.8；与 Kw 组合得到 OH- 表达式 log Ksp = -31.2。
+  - Cu2+ 的四级水解总常数 -8.000、-13.680、-26.900、-39.600；CuSO4(aq) log beta 2.310。
+- NIST Chemistry WebBook, carbon dioxide, Henry's law:
+  https://webbook.nist.gov/cgi/cbook.cgi?ID=C124389&Mask=1D
+  - 298.15 K 时 kH 约 0.034 mol/(kg bar)，本模型以水密度近似 1 kg/L。
+- Davies activity coefficient equation, 25 °C approximation. A=0.509; neutral species gamma=1. Concentration approximates molality. Model flags I>0.1 mol/L and rejects I>0.5 mol/L.
+  https://water.usgs.gov/water-resources/software/PHREEQC/documentation/phreeqc3-html/phreeqc3-50.htm
+
+新数据是有限的教学模型选取，不是统一标准数据库的完整导入；仍须独立数值交叉验证。
