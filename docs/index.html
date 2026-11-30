@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#163d42"><title>OpenChemLab · 开放化学实验室</title><link rel="stylesheet" href="./style.css"></head>
 <body>
-<header class="top"><a class="brand" href="./"><span class="brandmark">⌬</span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="release">v0.3.2 <span>自由实验台</span></div><div class="top-buttons"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="focus-mode" title="切换宽幅实验台" aria-pressed="false">▣ <span>宽幅台面</span></button><button id="menu-btn" aria-expanded="false">☰ <span>更多</span></button><div id="menu" hidden><button id="reset">新建实验</button><button id="export">导出存档</button><button id="import">导入存档</button><button id="safety">实验规范</button></div></div></header>
+<header class="top"><a class="brand" href="./"><span class="brandmark">⌬</span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="release">v0.4.0 <span>直接操作核心</span></div><div class="top-buttons"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="focus-mode" title="切换宽幅实验台" aria-pressed="false">▣ <span>宽幅台面</span></button><button id="menu-btn" aria-expanded="false">☰ <span>更多</span></button><div id="menu" hidden><button id="reset">新建实验</button><button id="export">导出存档</button><button id="import">导入存档</button><button id="safety">实验规范</button></div></div></header>
 <main class="layout">
 <aside class="library">
 <div class="side-head"><h2>实验资源</h2><span class="tiny">选择或拖入台面</span></div>
@@ -10,14 +10,24 @@
 </aside>
 <section class="main">
 <div class="bench-head"><div><h1 id="lab-title">自由实验台</h1><p id="lab-hint">点击左侧药品，选择台面容器。</p></div><span class="ready" id="status">● 就绪</span></div>
-<div class="bench-card"><div class="bench-toolbar"><div><span class="bench-label">LAB / 01</span><span id="bench-caption">拖入药品 / 器材 · 点击容器操作</span></div><button id="stop" class="quiet" disabled>■ 停止连续操作</button></div>
+<div class="bench-card"><div class="bench-toolbar"><div><span class="bench-label">LAB / 01</span><span id="bench-caption">拖放器材 · 点击瓶盖 · 按住倾倒</span></div><div class="bench-controls">
+    <div class="camera-controls" aria-label="实验台视图">
+      <button id="zoom-out" aria-label="缩小">−</button><button id="zoom-reset" title="恢复原始视图">100%</button><button id="zoom-in" aria-label="放大">+</button><button id="pan-mode" aria-pressed="false" title="拖动空白台面移动视图">✥</button>
+    </div><button id="stop" class="quiet" disabled>■ 停止</button></div></div>
 <div id="stage"><canvas id="bench" tabindex="0" aria-label="虚拟实验台，可拖动容器和仪器；下方有等效操作控件"></canvas><div id="motion-label" hidden></div><div id="drag-label" hidden></div>
     <section id="quick-dose" hidden aria-label="容器旁加液确认">
       <div class="quick-head"><div><small id="quick-target"></small><h3 id="quick-name"></h3></div><button id="quick-close" aria-label="关闭">×</button></div>
       <div id="quick-stock" hidden></div>
+      <div id="hand-controls" hidden>
+        <div class="cap-row"><span id="cap-status">瓶盖已关闭</span><button id="quick-cap">开盖</button></div>
+        <div class="hand-meter"><div><small>本次流出</small><strong id="hand-ml">0.00 mL</strong></div><div><small>瓶内剩余</small><strong id="hand-left">50.00 mL</strong></div></div>
+        <button id="quick-hold" class="primary hold-control" aria-label="按住倾倒，松手停止">按住倾倒 · 松手停止</button>
+        <div class="hold-actions"><button id="quick-one">加入 1 mL</button><button id="exact-toggle" aria-expanded="false">精确剂量</button></div>
+      </div>
+      <div id="exact-fields">
       <div class="quick-fields"><label>浓度 / mol·L⁻¹<input id="quick-m" type="number" min="0" max=".5" step=".005"></label><label>体积 / mL<input id="quick-ml" type="number" min=".01" max="250" step=".5"></label></div>
-      <div id="quick-note" aria-live="polite"></div><button id="quick-confirm" class="primary">倾倒加入</button>
-    </section></div>
+      <button id="quick-confirm" class="primary">倾倒加入</button></div><div id="quick-note" aria-live="polite"></div>
+    </section></div><div id="quick-dock"></div>
 <div class="bench-footer"><div id="object-list" aria-label="选择台面器材"></div><button id="stock-add" title="将当前药品放到实验台">＋ 药品瓶</button><button id="fit-bench" title="重新排布容器及装置">重新排布</button></div></div>
 <section id="context" class="context" aria-label="当前操作"></section>
 <div class="hint-line"><span>ⓘ 动画呈现模型过渡，不等于实测反应速度。</span><button id="advanced-toggle">高级设置</button></div>
@@ -30,5 +40,5 @@
 </main><footer><span>OpenChemLab · 教学仿真 / 原创图形</span><span>请勿将模拟结果用于实际实验安全判断。</span></footer>
 <div id="drag-ghost" hidden aria-hidden="true"></div><div id="toast" role="status" aria-live="polite" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
 <dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-text"></p><div class="dialog-actions"><button value="cancel">取消</button><button class="primary" value="ok">确认</button></div></form></dialog>
-<dialog id="safety-dialog"><form method="dialog"><h2>实验规范与模型边界</h2><p>本网页是教学模型，不是实际实验操作许可。实际实验遵循教师、机构 SOP、SDS 和风险评估；佩戴适当护目镜等防护装备。</p><ul><li>明确标识试剂；先取少量至工作容器，不将剩余试剂倒回原瓶。禁止口吸移液。</li><li>滴定管应固定、清洁并用待用液润洗，装液后移开加液漏斗、排除尖端气泡、平视读数，接近终点减小滴加量。</li><li>重力过滤须稳定支撑漏斗、正确放置并润湿滤纸；沿玻璃棒缓慢引流。废液和滤渣分类收集，不倒回储备液。</li><li>酸碱稀释、气体处理以及加热等真实实验须独立安全评估；本版不模拟浓酸稀释热、压力安全或真实气路。</li></ul><p>依据 ACS 滴定技术与大学实验室安全规范，当前仅实现其中与已支持器材有关的虚拟约束。</p><div class="dialog-actions"><button value="ok" class="primary">了解</button></div></form></dialog>
+<dialog id="safety-dialog"><form method="dialog"><h2>实验规范与模型边界</h2><p>本网页是教学模型，不是实际实验操作许可。实际实验遵循教师、机构 SOP、SDS 和风险评估；佩戴适当护目镜等防护装备。</p><ul><li>明确标识试剂；先取少量至工作容器，不将剩余试剂倒回原瓶。使用工作液瓶前打开瓶盖，避免盖内表面接触台面，取用后及时盖回。禁止口吸移液。</li><li>滴定管应固定、清洁并用待用液润洗，装液后移开加液漏斗、排除尖端气泡、平视读数，接近终点减小滴加量。</li><li>重力过滤须稳定支撑漏斗、正确放置并润湿滤纸；沿玻璃棒缓慢引流。废液和滤渣分类收集，不倒回储备液。</li><li>酸碱稀释、气体处理以及加热等真实实验须独立安全评估；本版不模拟浓酸稀释热、压力安全或真实气路。</li></ul><p>依据 ACS 滴定技术与大学实验室安全规范，当前仅实现其中与已支持器材有关的虚拟约束。</p><div class="dialog-actions"><button value="ok" class="primary">了解</button></div></form></dialog>
 <script type="module" src="./app.js"></script></body></html>

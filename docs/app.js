@@ -3,6 +3,7 @@ import {solve,inventory} from './chemistry/equilibrium.js';
 import {splitMixture,filterMixture,ventMixture} from './chemistry/operations.js';
 import {balance} from './chemistry/balance.js';
 import {clientToScene,chooseDropTarget} from './chemistry/interaction.js';
+import {CAMERA_LIMITS,BOTTLE_PROFILE,bottleRetention,clampCamera,worldToScreen,screenToWorld,zoomCamera,panCamera,pourAllowed,pourRate,advanceHandPour,dispensedAmount} from './chemistry/scene.js';
 import {SOP,TOOL_CAPACITY,stepName,currentStep,preparationAllowed,advancePrep,canDeliver,canFilter,buretteReading} from './chemistry/workflow.js';
 
 const $=id=>document.getElementById(id);
@@ -19,7 +20,7 @@ const sci=x=>Number.isFinite(x)?x.toExponential(3):'—';
 const newV=(type='beaker',x=.50,y=.89)=>({id:id(),type,x,y,doses:[],activity:'davies',gas:false,history:[]});
 const newT=(kind,target=null)=>({id:id(),kind,target,x:.2,y:.42,reagent:'NaOH',m:.05,left:0,used:0,step:0,initial:null,residue:[]});
 function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
-const storageKey='openchemlab-v032';
+const storageKey='openchemlab-v040';
 function normalize(raw){
   const s=copy(raw);
   if(!s||!Array.isArray(s.vessels)||s.vessels.length<1||s.vessels.length>6)throw Error('容器数量不正确');
@@ -66,7 +67,7 @@ function normalize(raw){
   const bids=new Set();
   for(const b of s.bottles){
     if(!b||!/^\w{1,24}$/.test(b.id)||bids.has(b.id)||!Object.hasOwn(byReagent,b.reagent)||![b.x,b.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1)||!Number.isFinite(b.m)||b.m<0||b.m>.5||!Number.isFinite(b.left)||b.left<0||b.left>50)throw Error('药品瓶记录无效');
-    bids.add(b.id);
+    bids.add(b.id);b.capped=b.capped!==false;
   }
   s.log=Array.isArray(s.log)?s.log.filter(x=>typeof x==='string').map(x=>x.slice(0,240)).slice(-200):[];
   s.waste=Array.isArray(s.waste)?s.waste.filter(w=>w&&typeof w.label==='string'&&Number.isFinite(w.ml)&&w.ml>=0&&w.ml<=1000&&w.totals&&typeof w.totals==='object'&&Object.entries(w.totals).every(([k,n])=>Object.hasOwn(components,k)&&Number.isFinite(n)&&n>=0)).slice(-500):[];
@@ -76,10 +77,11 @@ function normalize(raw){
   return s;
 }
 let state=fresh(),migration=false;
-try{for(const key of [storageKey,'openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
+try{for(const key of [storageKey,'openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
 let selection={kind:'v',id:state.selected},chosen='HCl',lib='reagents',tab='species',mode='add';
 let undo=[],redo=[],draft={},draftKey='',resultCache=new Map(),requests=new Map(),serial=0,worker=null;
 let motion=null,sequence=null,raf=0,drag=null,libDrag=null,hover=null,view=null;
+let camera={z:1,x:0,y:0},panMode=false,panning=null,quick=null,hand=null;
 let motionSpeed=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
 const vBy=x=>state.vessels.find(v=>v.id===x);
 const tBy=x=>state.tools.find(t=>t.id===x);
@@ -95,7 +97,7 @@ const optionsFor=v=>({activity:v.activity,gas:!!v.gas});
 const entry=v=>v&&resultCache.get(v.id)?.key===keyFor(v)?resultCache.get(v.id).result:null;
 const ready=v=>!!v&&!!entry(v);
 const pending=()=>state.vessels.some(v=>!ready(v));
-const busy=()=>!!motion||pending()||!!sequence;
+const busy=()=>!!motion||pending()||!!sequence||!!hand;
 const isSolved=v=>entry(v)?.status==='ok';
 const hasStand=v=>!!v&&state.tools.some(t=>t.kind==='stand'&&t.target===v.id);
 const mouthTool=v=>state.tools.find(t=>t.kind!=='stand'&&t.target===v.id);
@@ -153,12 +155,12 @@ function commit(fn,msg,animate=null){
   compute();save();refresh(true);schedulePaint();
 }
 function restore(dir){
-  closeQuick();stopSequence();stopMotion();cancelRequests();
+  if(hand)return;closeQuick();stopSequence();stopMotion();cancelRequests();
   const src=dir==='undo'?undo:redo,dst=dir==='undo'?redo:undo;if(!src.length)return;
   dst.push(copy(state));state=src.pop();repairSelection();compute();save();refresh(true);schedulePaint();
 }
-function selectV(v,keepMode=false){if(!v)return;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
-function selectT(t){if(!t)return;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
+function selectV(v,keepMode=false){if(!v||hand)return;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
+function selectT(t){if(!t||hand)return;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
 function selectR(r,v=selectedV()){if(!r||!v)return;chosen=r.id;selectV(v);renderLibrary(false);if(innerWidth<=600)$('context').scrollIntoView({block:'nearest',behavior:'auto'});}
 function lockMessage(){toast('请等待计算或动画结束；可停止连续操作。');}
 function ensureFree(){if(busy()){lockMessage();return false;}return true;}
@@ -227,7 +229,7 @@ function addDose(v,r,ml,m,bottle=null){
   if(!ensureFree())return false;
   if(!v||!r||!Number.isFinite(ml)||ml<.01||ml>capacity(v)-volume(v)+1e-8||v.doses.length>=300||!Number.isFinite(m)||m<0||m>.5||r.id!=='water'&&m<1e-6){toast('检查浓度、添加体积与容器剩余容量。');return false;}
   if(mouthTool(v)){toast('请先断开容器口的独立仪器，或使用该仪器加液。');return false;}
-  if(bottle&&(bottle.reagent!==r.id||ml>bottle.left+1e-9||m!==bottle.m)){toast('工作液余量或浓度不匹配。');return false;}
+  if(bottle&&(bottle.capped||bottle.reagent!==r.id||ml>bottle.left+1e-9||m!==bottle.m)){toast('先打开瓶盖，并检查工作液余量与浓度。');return false;}
   closeQuick();
   // Model stock is dilute. Do not teach direct water addition to concentrated acids.
   const anim=recordMotion('pour',v,{to:volume(v)+ml,reagent:r.id,bottle:bottle?.id});
@@ -333,10 +335,10 @@ let boxes=[],lastFrame=0;
 function measure(){
   const r=stage.getBoundingClientRect();const d=Math.min(2,devicePixelRatio||1);
   const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);
-  const sc=Math.min(1,Math.max(.67,Math.min(w/570,h/430)));
+  const sc=Math.min(1.23,Math.max(.65,Math.min(w/600,h/397)));
   const cw=Math.round(w*d),ch=Math.round(h*d);
   if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}
-  view={w,h,d,s:sc};return view;
+  view={w,h,d,s:sc};camera=clampCamera(camera,w,h);updateCameraUI();return view;
 }
 function rr(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r);}
 function line(c,pts,col,width=1.5){c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.strokeStyle=col;c.lineWidth=width;c.lineCap='round';c.lineJoin='round';c.stroke();}
@@ -348,10 +350,10 @@ function vesselShape(v){
 }
 function vGeom(v){
   const {w,h,s}=view,shape=vesselShape(v),op=mouthTool(v);
-  const extra=op?.kind==='burette'?177:op?.kind==='dropper'?105:op?.kind==='funnel'?70:0;
+  const extra=op?.kind==='burette'?(currentStep(op)==='funnel'?199:177):op?.kind==='dropper'?105:op?.kind==='funnel'?70:0;
   const left=Math.max(shape.half*s+15,hasStand(v)?106*s+8:0),right=shape.half*s+15,top=(shape.height+extra+17)*s+8;
   const bottom=h-48;
-  const y=clamp(v.y*h,Math.min(top,bottom),bottom);
+  const y=clamp(v.y*h,Math.min(Math.max(top,h*.46),bottom),bottom);
   return {x:clamp(v.x*w,left,w-right),y,s,shape,mouthY:y-shape.height*s,half:shape.half*s};
 }
 function toolGeo(t){
@@ -394,6 +396,7 @@ function mixHex(a,b,t){const q=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));co
 function ease(t){t=clamp(t);return t*t*(3-2*t);}
 function currentVisual(v,p){
   const r=entry(v),m=motion;
+  if(hand?.v===v.id)return {ml:volume(v)+hand.amount,color:solutionColor(r),solid:r?.status==='ok'?r.solid:[],wave:pourRate(hand.angle,(bBy(hand.b)?.left||0)-hand.amount)>0?1.4+Math.sin(hand.elapsed*18)*.8:0,gas:0};
   if(!m||m.v!==v.id&&m.source!==v.id)return {ml:volume(v),color:solutionColor(r),solid:r?.status==='ok'?r.solid:[],wave:0,gas:0};
   const src=m.source===v.id,old=src?m.sourceBefore:m.before;
   const from=src?m.sourceFrom:m.from,to=src?m.sourceTo:(m.to??m.from);
@@ -421,12 +424,15 @@ function paintVessel(v,g,visual,angle=0,ghost=false){
   const selected=selection.kind==='v'&&selection.id===v.id;
   if(selected&&!ghost&&!angle){rr(ctx,x-shape.half*s-8,y-shape.height*s-8,shape.half*s*2+16,shape.height*s+18,9);ctx.fillStyle='#e5f6eb65';ctx.fill();ctx.setLineDash([4,4]);ctx.strokeStyle='#5ea996';ctx.lineWidth=1.3;ctx.stroke();ctx.setLineDash([]);}
   if(hover?.id===v.id){rr(ctx,x-shape.half*s-11,y-shape.height*s-11,shape.half*s*2+22,shape.height*s+24,9);ctx.strokeStyle='#d5a355';ctx.lineWidth=2;ctx.stroke();}
-  ctx.save();polygon(ctx,pts);ctx.fillStyle='#e5f1ed99';ctx.fill();ctx.strokeStyle='#82a5a5';ctx.lineWidth=1.6*s;ctx.stroke();ctx.clip();
+  ctx.save();polygon(ctx,pts);
+  const glass=ctx.createLinearGradient(x-shape.half*s,y-shape.height*s,x+shape.half*s,y);
+  glass.addColorStop(0,'#d3e6e3b5');glass.addColorStop(.20,'#ffffffb0');glass.addColorStop(.40,'#e6f3ef55');glass.addColorStop(.80,'#f6fcf8a0');glass.addColorStop(1,'#c4dfd8b0');
+  ctx.fillStyle=glass;ctx.fill();ctx.strokeStyle='#6f9695';ctx.lineWidth=1.4*s;ctx.stroke();ctx.clip();
   if(visual.ml>1e-9){
     const fy=liquidHeight(pts,clamp(visual.ml/capacity(v))*.93);
     const minX=Math.min(...pts.map(q=>q[0])),maxX=Math.max(...pts.map(q=>q[0])),maxY=Math.max(...pts.map(q=>q[1]));
     ctx.beginPath();ctx.moveTo(minX-2,fy);ctx.quadraticCurveTo(x,fy-visual.wave*s,maxX+2,fy);ctx.lineTo(maxX+2,maxY+2);ctx.lineTo(minX-2,maxY+2);ctx.closePath();
-    ctx.fillStyle=visual.color;ctx.globalAlpha=.82;ctx.fill();ctx.globalAlpha=1;
+    const liquid=ctx.createLinearGradient(0,fy,0,Math.max(fy+1,maxY));liquid.addColorStop(0,mixHex(visual.color,'#f8ffff',.35));liquid.addColorStop(.45,visual.color);liquid.addColorStop(1,mixHex(visual.color,'#508891',.21));ctx.fillStyle=liquid;ctx.globalAlpha=.9;ctx.fill();ctx.globalAlpha=1;
     ctx.strokeStyle='#8bb9bd';ctx.lineWidth=.9*s;ctx.beginPath();ctx.moveTo(minX-2,fy);ctx.quadraticCurveTo(x,fy-visual.wave*s,maxX+2,fy);ctx.stroke();
     ctx.save();ctx.beginPath();ctx.rect(minX-4,fy-2,maxX-minX+8,maxY-fy+8);ctx.clip();
     for(let j=0;j<visual.solid.length;j++){
@@ -458,6 +464,12 @@ function paintVessel(v,g,visual,angle=0,ghost=false){
     line(ctx,[[xx-10-(i%2)*4,yy],[xx-2,yy]].map(transform),'#789e9b',.8*s);
   }
   if(v.type==='tube'&&!ghost&&!angle)line(ctx,[[x-24*s,y-58*s],[x-18*s,y-58*s],[x+18*s,y-58*s],[x+24*s,y-58*s]],'#9ab3a4',2.1*s);
+  if(!angle&&v.type==='beaker'){
+    ctx.save();ctx.beginPath();ctx.ellipse(x,y-shape.height*s,shape.rim*s,3.2*s,0,0,Math.PI*2);ctx.strokeStyle='#83a7a5';ctx.lineWidth=1.1*s;ctx.stroke();
+    line(ctx,[[x-shape.rim*s*.79,y-3*s],[x+shape.rim*s*.79,y-3*s]],'#8aada8',1.05*s);ctx.restore();
+  }else if(!angle){
+    ctx.beginPath();ctx.ellipse(x,y-shape.height*s,shape.rim*s,2.4*s,0,0,Math.PI*2);ctx.strokeStyle='#86a8a3';ctx.lineWidth=1*s;ctx.stroke();
+  }
   if(!angle)text(ctx,capacity(v)+' mL',x,y-44*s,8*s,'#7c9992');
   if(!ghost){text(ctx,vName(v),x,y+17*s,11*s,'#2f5953','center','650');text(ctx,fmt(visual.ml,1)+' mL',x,y+30*s,10*s,'#718b83');}
   return {mouth:transform([angle>=0?shape.rim:-shape.rim,-shape.height]),pts};
@@ -529,7 +541,7 @@ function drawBottle(x,y,angle,s,r){
   rr(ctx,-18,31,36,41,5);ctx.fillStyle=r?.color||'#bbdce1';ctx.fill();rr(ctx,-20,35,40,24,3);ctx.fillStyle='#fbfcf6';ctx.fill();ctx.strokeStyle='#c6d9d0';ctx.stroke();
   text(ctx,r?.label||'试剂',0,47,10,'#31584d','center','650');line(ctx,[[-16,27],[-16,68]],'#fff',1.6);ctx.restore();
 }
-function bottleGeo(b){const {w,h,s}=view;return {x:clamp(b.x*w,30*s+6,w-30*s-6),y:clamp(b.y*h,100*s+8,h-48),s};}
+function bottleGeo(b){const {w,h,s}=view;return {x:clamp(b.x*w,30*s+6,w-30*s-6),y:clamp(b.y*h,Math.min(Math.max(100*s+8,h*.46),h-48),h-48),s};}
 function paintStock(b,g){
   const {x,y,s}=g,r=byReagent[b.reagent],f=clamp(b.left/50);
   ctx.save();ctx.translate(x,y);ctx.scale(s,s);
@@ -538,25 +550,110 @@ function paintStock(b,g){
   const shape=[[-10,-90],[10,-90],[10,-78],[24,-68],[28,-60],[28,-8],[23,0],[-23,0],[-28,-8],[-28,-60],[-24,-68],[-10,-78]];
   polygon(ctx,shape);ctx.fillStyle='#e7f2ed';ctx.fill();ctx.strokeStyle='#759d95';ctx.lineWidth=1.5;ctx.stroke();
   ctx.save();polygon(ctx,shape);ctx.clip();ctx.fillStyle=r.color;ctx.globalAlpha=.9;if(f>0)ctx.fillRect(-29,-64*f,58,64*f);ctx.globalAlpha=1;ctx.restore();
-  rr(ctx,-13,-97,26,10,2);ctx.fillStyle='#567c70';ctx.fill();
-  for(let i=-9;i<=9;i+=3)line(ctx,[[i,-95],[i,-89]],'#92b1a2',.7);
+  if(b.capped){
+    rr(ctx,-13,-97,26,10,2);ctx.fillStyle='#567c70';ctx.fill();
+    for(let i=-9;i<=9;i+=3)line(ctx,[[i,-95],[i,-89]],'#92b1a2',.7);
+  }else{
+    ctx.beginPath();ctx.ellipse(0,-90,10,3,0,0,Math.PI*2);ctx.fillStyle='#b9d6cf';ctx.fill();ctx.strokeStyle='#6f9c94';ctx.lineWidth=1.2;ctx.stroke();
+    ctx.beginPath();ctx.ellipse(0,-90,6.7,1.7,0,0,Math.PI*2);ctx.fillStyle='#5e8880';ctx.fill();
+  }
   rr(ctx,-25,-57,50,37,4);ctx.fillStyle='#fffff5';ctx.fill();ctx.strokeStyle='#c4d8cc';ctx.stroke();
   text(ctx,r.label,0,-45,r.label.length>7?8:11,'#28584b','center','700');text(ctx,r.name,0,-31,8,'#53796c');
   line(ctx,[[-21,-63],[-21,-59]],'#fff',2);line(ctx,[[-22,-17],[-22,-8]],'#fff',2);
-  ctx.restore();text(ctx,fmt(b.left,1)+' mL · '+fmt(b.m,3)+' M',x,y+14*s,9*s,'#4a7468');text(ctx,'工作液',x,y+26*s,9*s,'#78958a');
+  ctx.restore();text(ctx,fmt(b.left,1)+' mL · '+fmt(b.m,3)+' M',x,y+14*s,9*s,'#4a7468');text(ctx,b.capped?'工作液 · 已盖':'工作液 · 已开盖',x,y+26*s,9*s,'#78958a');if(!b.capped)paintCapRest(b,g);
+}
+
+function paintCapRest(b,g){
+  const {x,y,s}=g,side=x+66*s<view.w?1:-1,cx=x+side*43*s;
+  ctx.save();ctx.translate(cx,y);ctx.scale(s,s);
+  rr(ctx,-17,-6,34,10,3);ctx.fillStyle='#f5f2df';ctx.fill();ctx.strokeStyle='#b6c3a9';ctx.lineWidth=1;ctx.stroke();
+  rr(ctx,-11,-12,22,10,2);ctx.fillStyle='#5d8073';ctx.fill();
+  ctx.beginPath();ctx.ellipse(0,-12,10,3.3,0,0,Math.PI*2);ctx.fillStyle='#bdd2c1';ctx.fill();ctx.strokeStyle='#668a7c';ctx.stroke();
+  ctx.restore();
+}
+// The held bottle uses the same dimensions and label as the work-liquid bottle.
+// Its neck is the anchor of the stream; its free surface stays horizontal.
+function paintHeldBottle(b,x,y,angle,s,remaining){
+  const rad=angle*Math.PI/180,co=Math.cos(rad),si=Math.sin(rad);
+  const local=BOTTLE_PROFILE;
+  const world=local.map(([a,c])=>[x+(a*co-c*si)*s,y+(a*si+c*co)*s]);
+  ctx.save();polygon(ctx,world);
+  const grad=ctx.createLinearGradient(x-30*s,y-10*s,x+30*s,y+90*s);
+  grad.addColorStop(0,'#e2f0ea');grad.addColorStop(.4,'#f8fdf7');grad.addColorStop(1,'#bfdad2');
+  ctx.fillStyle=grad;ctx.fill();ctx.strokeStyle='#719b92';ctx.lineWidth=1.4*s;ctx.stroke();ctx.clip();
+  if(remaining>1e-9){
+    const f=clamp(remaining/50)*.73,fy=liquidHeight(world,f);
+    const lo=Math.min(...world.map(q=>q[0])),hi=Math.max(...world.map(q=>q[0])),bottom=Math.max(...world.map(q=>q[1]));
+    ctx.fillStyle=byReagent[b.reagent].color;ctx.globalAlpha=.88;ctx.fillRect(lo-2,fy,hi-lo+4,bottom-fy+2);ctx.globalAlpha=1;
+    line(ctx,[[lo-2,fy],[hi+2,fy]],'#8bb6b9',.9*s);
+  }
+  ctx.restore();
+  ctx.save();ctx.translate(x,y);ctx.rotate(rad);ctx.scale(s,s);
+  ctx.beginPath();ctx.ellipse(0,0,10,3,0,0,Math.PI*2);ctx.fillStyle='#bdd9d0';ctx.fill();ctx.strokeStyle='#6d9891';ctx.lineWidth=1.1;ctx.stroke();
+  ctx.beginPath();ctx.ellipse(0,0,6.5,1.6,0,0,Math.PI*2);ctx.fillStyle='#628a80';ctx.fill();
+  rr(ctx,-25,33,50,37,4);ctx.fillStyle='#fefdf2';ctx.fill();ctx.strokeStyle='#c3d8c9';ctx.stroke();
+  const r=byReagent[b.reagent];text(ctx,r.label,0,45,r.label.length>7?8:11,'#28584b','center','700');text(ctx,r.name,0,59,8,'#53796c');
+  line(ctx,[[-21,28],[-21,31]],'#fff',2);line(ctx,[[-22,73],[-22,82]],'#fff',2);ctx.restore();
+}
+function handPose(h){
+  const v=vBy(h.v),b=bBy(h.b);if(!v||!b)return null;
+  const g=vGeom(v),bg=bottleGeo(b),s=g.s;
+  const pick=motionSpeed===0?1:ease(h.elapsed/.20);
+  const tilt=clamp(h.angle/108);
+  const side=h.side;
+  const uprightX=g.x+side*(g.half+30*s),uprightY=g.mouthY-12*s;
+  const mx=uprightX+(g.x+side*9*s-uprightX)*tilt,my=uprightY+(g.mouthY-32*s-uprightY)*tilt;
+  return {x:bg.x+(mx-bg.x)*pick,y:bg.y-90*s+(my-(bg.y-90*s))*pick,angle:-side*h.angle*pick,s,g,b};
+}
+
+function paintPourGrip(b,g){
+  if(hand||busy()||quick?.b!==b.id||b.capped)return;
+  const v=vBy(quick.v);if(!v||!pourAllowed(b,capacity(v)-volume(v),!!mouthTool(v)))return;
+  const side=g.x+70*g.s<view.w?1:-1,x=g.x+side*41*g.s,y=g.y-50*g.s,r=14*g.s;
+  ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle='#fafff8';ctx.fill();ctx.strokeStyle='#348f79';ctx.lineWidth=1.5*g.s;ctx.stroke();
+  ctx.beginPath();ctx.arc(x,y,r*.54,-Math.PI*.85,Math.PI*.48);ctx.strokeStyle='#348f79';ctx.lineWidth=1.7*g.s;ctx.stroke();
+  line(ctx,[[x+r*.05,y+r*.53],[x+r*.39,y+r*.6],[x+r*.51,y+r*.24]],'#348f79',1.5*g.s);
+  text(ctx,'下拖倾斜',x,y+r+10*g.s,9*g.s,'#337a67');ctx.restore();
+  boxes.push({kind:'grip',id:b.id,x:x-r-3,y:y-r-3,w:r*2+6,h:r*2+6,geo:g});
+}
+function paintHand(now){
+  if(!hand)return;
+  const pose=handPose(hand);if(!pose)return;
+  const {b,g,x,y,s,angle}=pose;
+  paintCapRest(b,bottleGeo(b));
+  paintHeldBottle(b,x,y,angle,s,b.left-hand.amount);
+  const rate=pourRate(hand.angle,b.left-hand.amount),room=capacity(vBy(hand.v))-volume(vBy(hand.v));
+  if(rate<=0||hand.amount>=Math.min(b.left,room)-1e-7)return;
+  // Gravity-directed stream anchored at the open neck and receiver opening.
+  const endX=g.x+hand.side*Math.min(4,g.shape.rim*.25)*s,endY=g.mouthY+6*s;
+  const width=(2.2+rate*.28)*s;
+  ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+hand.side*2*s,(y+endY)/2,endX,endY);
+  ctx.strokeStyle='#68a9bc';ctx.lineWidth=width;ctx.lineCap='round';ctx.stroke();
+  ctx.strokeStyle='#e8f8f8';ctx.lineWidth=width*.32;ctx.stroke();
+  for(let i=0;i<3;i++){
+    const k=(hand.elapsed*3.6+i/3)%1,xx=x+(endX-x)*k,yy=y+(endY-y)*k;
+    ctx.beginPath();ctx.ellipse(xx,yy,.8*s,2.2*s,0,0,Math.PI*2);ctx.fillStyle='#f8ffffcf';ctx.fill();
+  }
 }
 function drawEffects(m,p,pose,poseMouth){
   if(!m)return;
   const v=vBy(m.v);if(!v)return;
   const g=vGeom(v),s=g.s, t=tBy(m.tool);
-  if(m.type==='pour'){
+  if(m.type==='settle'&&m.returnPose&&p<.3){
+    const b=bBy(m.bottle);if(b){const bg=bottleGeo(b),a=ease(p/.3),r=m.returnPose;
+      paintCapRest(b,bg);
+      paintHeldBottle(b,r.x+(bg.x-r.x)*a,r.y+(bg.y-90*bg.s-r.y)*a,r.angle*(1-a),bg.s,b.left);
+    }
+  }else if(m.type==='pour'){
     const side=g.x<view.w/2?1:-1,a=ease(p/.18),b=ease((p-.75)/.25);
     let x=g.x+side*(15+35*(1-a)+28*b)*s,y=g.mouthY-(25+18*(1-a))*s;
     const stock=bBy(m.bottle),sg=stock&&bottleGeo(stock);
-    if(sg){const blend=a*(1-b);x=sg.x+(g.x+side*15*s-sg.x)*blend;y=sg.y-95*s+(g.mouthY-25*s-(sg.y-95*s))*blend;}
+    if(sg){const blend=a*(1-b);x=sg.x+(g.x+side*15*s-sg.x)*blend;y=sg.y-90*s+(g.mouthY-25*s-(sg.y-90*s))*blend;}
 
     if(p>.20&&p<.75){line(ctx,[[x,y],[g.x+side*5*s,g.mouthY-6*s],[g.x,g.mouthY+5*s]],'#79b5c4',4*s);line(ctx,[[x,y],[g.x,g.mouthY+5*s]],'#edf9f7',1*s);}
-    ctx.globalAlpha=stock?1:clamp(p/.06)*clamp((1-p)/.16);drawBottle(x,y,-side*1.92*a*(1-b),s*.9,byReagent[m.reagent]);ctx.globalAlpha=1;
+    ctx.globalAlpha=stock?1:clamp(p/.06)*clamp((1-p)/.16);
+    if(stock){paintCapRest(stock,sg);paintHeldBottle(stock,x,y,-side*108*a*(1-b),s,stock.left+(m.to-m.from)*(1-ease(clamp((p-.20)/.55))));}
+    else drawBottle(x,y,-side*1.92*a*(1-b),s*.9,byReagent[m.reagent]);ctx.globalAlpha=1;
   }else if(m.type==='instrument'&&t){
     const a=toolGeo(t);for(let i=0;i<2;i++){const q=(p*2+i*.5)%1;ctx.globalAlpha=Math.sin(Math.PI*p);ctx.beginPath();ctx.ellipse(a.x,a.y+(g.mouthY+6*s-a.y)*q,2.4*s,3.4*s,0,0,Math.PI*2);ctx.fillStyle='#78b6c2';ctx.fill();ctx.globalAlpha=1;}
   }else if(m.type==='stir'){
@@ -580,9 +677,15 @@ function drawEffects(m,p,pose,poseMouth){
 function renderCanvas(now=performance.now()){
   if(!view)measure();
   const {w,h,d,s}=view;ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
-  ctx.fillStyle='#f2f7f3';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#eef4ef';ctx.fillRect(0,0,w,h);
+  ctx.save();ctx.translate(camera.x,camera.y);ctx.scale(camera.z,camera.z);
+  const wall=ctx.createLinearGradient(0,0,0,h-48);wall.addColorStop(0,'#f8faf6');wall.addColorStop(1,'#eaf2ed');ctx.fillStyle=wall;ctx.fillRect(0,0,w,h);
   // Subtle drafting grid and clean, grounded workbench.
-  ctx.fillStyle='#dce8e1';for(let x=12;x<w;x+=21)for(let y=12;y<h-64;y+=21)ctx.fillRect(x,y,1.2,1.2);
+  const seam=h*.38;
+  // Wide worktop plane rather than a floating instrument canvas.
+  ctx.fillStyle='#dce6df';for(let x=12;x<w;x+=26)for(let y=12;y<seam-12;y+=26)ctx.fillRect(x,y,.85,.85);
+  const work=ctx.createLinearGradient(0,seam,0,h-48);work.addColorStop(0,'#e4ede5');work.addColorStop(.48,'#edf3eb');work.addColorStop(1,'#f0f4e9');
+  ctx.fillStyle=work;ctx.fillRect(0,seam,w,h-seam-48);line(ctx,[[0,seam],[w,seam]],'#d0dfd4',1.3);
   const grad=ctx.createLinearGradient(0,h-48,0,h);grad.addColorStop(0,'#d4e2d9');grad.addColorStop(1,'#b9cec1');
   ctx.fillStyle=grad;ctx.fillRect(0,h-48,w,48);line(ctx,[[0,h-48],[w,h-48]],'#b5cbbf',1.5);
   let p=motion?clamp((now-motion.start)*motion.speed/motion.duration):1;
@@ -607,8 +710,8 @@ function renderCanvas(now=performance.now()){
     const g=toolGeo(t);drawTool(t,g,p);boxes.push({kind:'t',id:t.id,x:g.x-g.w/2-6,y:g.y-g.h-6,w:g.w+12,h:g.h+18,geo:g});
   }
   for(const b of state.bottles){
-    if(motion?.bottle===b.id&&p<1)continue;
-    const g=bottleGeo(b);paintStock(b,g);boxes.push({kind:'b',id:b.id,x:g.x-34*s,y:g.y-102*s,w:68*s,h:132*s,geo:g});
+    if(hand?.b===b.id||motion?.bottle===b.id&&(motion.type==='settle'?p<.3:p<1))continue;
+    const g=bottleGeo(b);paintStock(b,g);boxes.push({kind:'b',id:b.id,x:g.x-34*s,y:g.y-102*s,w:68*s,h:132*s,geo:g});paintPourGrip(b,g);
   }
   if(prepWaste){
     const v=vBy(motion.v),g=vGeom(v),t=tBy(motion.tool),a=toolGeo(t);
@@ -618,12 +721,13 @@ function renderCanvas(now=performance.now()){
     text(ctx,'独立废液',a.x,(top+base)/2,9*s,'#60816b');
     const q=(p*3)%1;ctx.beginPath();ctx.ellipse(a.x,a.y+(top+7*s-a.y)*q,2.3*s,3.5*s,0,0,Math.PI*2);ctx.fillStyle='#80b5c0';ctx.fill();ctx.restore();
   }
-  drawEffects(motion,p,pose,poseMouth);
+  drawEffects(motion,p,pose,poseMouth);paintHand(now);ctx.restore();
+  if(hand){$('motion-label').hidden=false;$('motion-label').textContent='倾斜 '+Math.round(hand.angle)+'° · '+fmt(hand.amount,2)+' mL';}
   if(motion){
-    const labels={pour:'倾倒试剂',transfer:'沿玻璃棒转移',instrument:'滴加 · 逐步计算',filter:'重力过滤 · 理想近似',stir:'轻柔搅拌',prep:motion.caption||'准备仪器',vent:'虚拟气相排出'};
+    const labels={settle:'混合与平衡计算',pour:'倾倒试剂',transfer:'沿玻璃棒转移',instrument:'滴加 · 逐步计算',filter:'重力过滤 · 理想近似',stir:'轻柔搅拌',prep:motion.caption||'准备仪器',vent:'虚拟气相排出'};
     const r=entry(vBy(motion.v)),old=motion.before;
     let label=motion.hold!==undefined?'正在重新求解':labels[motion.type]||'实验操作';
-    if(p>.48&&p<1&&r?.status==='ok'&&['pour','instrument','transfer','filter'].includes(motion.type)){
+    if(p>.48&&p<1&&r?.status==='ok'&&['pour','instrument','transfer','filter','settle'].includes(motion.type)){
       const delta=(r.gas?.[0]?.mol||0)-(old?.gas?.[0]?.mol||0);
       if(delta>1e-8)label='CO₂ 气相增加 · 示意';
       else if(r.solid.some(q=>q.mol>(old?.solid?.find(a=>a.id===q.id)?.mol||0)+1e-9))label='沉淀生成 · 示意';
@@ -634,16 +738,17 @@ function renderCanvas(now=performance.now()){
   }
 }
 function schedulePaint(){if(raf)return;raf=requestAnimationFrame(paintTick);}
-function paintTick(now){raf=0;renderCanvas(now);if(drag||libDrag||motion&&motion.hold===undefined&&(now-motion.start)*motion.speed<motion.duration)schedulePaint();}
+function paintTick(now){raf=0;if(hand)tickHand(now);renderCanvas(now);if(hand||drag||libDrag||panning||motion&&motion.hold===undefined&&(now-motion.start)*motion.speed<motion.duration)schedulePaint();}
 const resizeObserver=new ResizeObserver(()=>{measure();positionQuick();schedulePaint();});
 resizeObserver.observe(stage);measure();
-function pos(e){return clientToScene(e.clientX,e.clientY,canvas.getBoundingClientRect(),view.w,view.h);}
+function screenPos(e){return clientToScene(e.clientX,e.clientY,canvas.getBoundingClientRect(),view.w,view.h);}
+function pos(e){return screenToWorld(screenPos(e),camera);}
 function dropV(q){
   const targets=state.vessels.map(v=>{const g=vGeom(v);return {id:v.id,x:g.x-g.half-8,y:g.mouthY-10,w:g.half*2+16,h:g.shape.height*g.s+45};});
-  const found=chooseDropTarget(q,targets,36);
+  const found=chooseDropTarget(q,targets,36/camera.z);
   return found?vBy(found.id):null;
 }
-function inStage(q){return q.x>=0&&q.x<=view.w&&q.y>=0&&q.y<=view.h;}
+function inStage(q){const p=worldToScreen(q,camera);return p.x>=0&&p.x<=view.w&&p.y>=0&&p.y<=view.h;}
 function hit(x,y){return [...boxes].reverse().find(q=>x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h);}
 function nearV(x,y,kind){
   let best=null,dist=Infinity;
@@ -652,17 +757,25 @@ function nearV(x,y,kind){
     if(d<dist&&d<Math.max(60,80*view.s)){best=v;dist=d;}
   }return best;
 }
-function selectB(b){if(!b)return;closeQuick();selection={kind:'b',id:b.id};mode='bottle';chosen=b.reagent;refresh(true);renderLibrary(false);schedulePaint();}
+function selectB(b){if(!b||hand)return;closeQuick();selection={kind:'b',id:b.id};mode='bottle';chosen=b.reagent;refresh(true);renderLibrary(false);schedulePaint();}
 function startDrag(e){
+  if(hand)return;
+  if((panMode&&e.button===0)||e.button===1){e.preventDefault();const p=screenPos(e);panning={ptr:e.pointerId,x:p.x,y:p.y};canvas.setPointerCapture?.(e.pointerId);return;}
   if(e.button!==0)return;
   const q=pos(e),obj=hit(q.x,q.y);if(!obj)return;
+  if(obj.kind==='grip'){e.preventDefault();if(startHand(e.pointerId,screenPos(e)))canvas.setPointerCapture?.(e.pointerId);return;}
   if(obj.kind==='v')selectV(vBy(obj.id));else if(obj.kind==='b')selectB(bBy(obj.id));else selectT(tBy(obj.id));
   if(busy())return;
   const item=obj.kind==='v'?vBy(obj.id):obj.kind==='b'?bBy(obj.id):tBy(obj.id);
-  drag={kind:obj.kind,id:obj.id,ptr:e.pointerId,sx:q.x,sy:q.y,dx:q.x-obj.geo.x,dy:q.y-obj.geo.y,before:copy(state),moved:false};
+  const gg=obj.geo;
+  const capHit=obj.kind==='b'&&Math.abs(q.x-gg.x)<17*gg.s&&q.y>=gg.y-104*gg.s&&q.y<=gg.y-78*gg.s;
+  const controlHit=obj.kind==='t'&&(item.kind==='burette'&&Math.abs(q.y-(gg.y-21*gg.s))<10*gg.s||item.kind==='dropper'&&Math.abs(q.y-(gg.y-92*gg.s))<15*gg.s);
+  drag={kind:obj.kind,id:obj.id,ptr:e.pointerId,sx:q.x,sy:q.y,dx:q.x-gg.x,dy:q.y-gg.y,before:copy(state),moved:false,capHit,controlHit};
   canvas.setPointerCapture?.(e.pointerId);schedulePaint();
 }
 function moveDrag(e){
+  if(hand?.manual&&e.pointerId===hand.ptr){const p=screenPos(e);hand.targetAngle=clamp((p.y-hand.origin.y)*2,0,180);schedulePaint();return;}
+  if(panning&&e.pointerId===panning.ptr){const p=screenPos(e);camera=panCamera(camera,p.x-panning.x,p.y-panning.y,view.w,view.h);panning.x=p.x;panning.y=p.y;positionQuick();schedulePaint();return;}
   if(!drag||e.pointerId!==drag.ptr)return;const q=pos(e),d=drag;
   if(Math.hypot(q.x-d.sx,q.y-d.sy)>5)d.moved=true;if(!d.moved)return;
   const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):tBy(d.id);if(!obj)return;
@@ -680,6 +793,8 @@ function moveDrag(e){
   schedulePaint();
 }
 function endDrag(e,cancel=false){
+  if(hand?.manual&&e.pointerId===hand.ptr){finishHand();return;}
+  if(panning&&e.pointerId===panning.ptr){panning=null;schedulePaint();return;}
   if(!drag||e.pointerId!==drag.ptr)return;
   const d=drag,q=pos(e);drag=null;hover=null;$('drag-label').hidden=true;
   // Release coordinate is authoritative, even if the browser coalesced the last move.
@@ -700,10 +815,13 @@ function endDrag(e,cancel=false){
     }
     undo.push(d.before);undo=undo.slice(-80);redo=[];note('移动 '+(d.kind==='v'?vName(obj):d.kind==='b'?bName(obj):tName(obj))+(d.kind==='t'&&obj.target?' 并连接':''));
     save();refresh(true);
-  }schedulePaint();
+  }else if(d.capHit){const b=bBy(d.id);if(b)toggleCap(b);}
+  else if(d.controlHit){const t=tBy(d.id);if(t&&currentStep(t)==='run')deliver(t,Number(draft.step)||(t.kind==='dropper'?.05:.2));else toast('请先完成仪器准备步骤。');}
+  schedulePaint();
 }
 canvas.addEventListener('pointerdown',startDrag);canvas.addEventListener('pointermove',moveDrag);
-canvas.addEventListener('pointerup',e=>endDrag(e));canvas.addEventListener('pointercancel',e=>endDrag(e,true));canvas.addEventListener('lostpointercapture',e=>{if(drag&&drag.ptr===e.pointerId)endDrag(e,true);});
+canvas.addEventListener('wheel',e=>{if(hand||drag||libDrag)return;e.preventDefault();const p=screenPos(e);setZoom(camera.z*Math.exp(-e.deltaY*.0015),p);},{passive:false});
+canvas.addEventListener('pointerup',e=>endDrag(e));canvas.addEventListener('pointercancel',e=>endDrag(e,true));canvas.addEventListener('lostpointercapture',e=>{if(hand?.manual&&hand.ptr===e.pointerId||drag&&drag.ptr===e.pointerId||panning&&panning.ptr===e.pointerId)endDrag(e,true);});
 
 // Context-sensitive controls: only selected object's current action is shown.
 const ctxEl=$('context');
@@ -814,7 +932,8 @@ ctxEl.addEventListener('change',e=>{
 ctxEl.addEventListener('click',e=>{
   const btn=e.target.closest('[data-action]');if(!btn||btn.disabled)return;
   const a=btn.dataset.action,t=selectedT(),v=selectedV();
-  if(a==='stock-pour'){const b=selectedB();if(b)openQuick(byReagent[b.reagent],v,b);}
+  if(a==='stock-cap'){const b=selectedB();if(b)toggleCap(b);}
+  else if(a==='stock-pour'){const b=selectedB();if(b)openQuick(byReagent[b.reagent],v,b);}
   else if(a==='stock-remove'){const b=selectedB();if(b&&ensureFree())confirmBox('移除工作液瓶','剩余液体单独记为废液，不倒回原试剂瓶。',()=>commit(()=>{stashWaste(bName(b),b.reagent,b.left,b.m);state.bottles=state.bottles.filter(q=>q!==b);selection={kind:'v',id:state.selected};mode='add';},'移除 '+bName(b)));}
   else if(a==='add-dose')addDose(v,byReagent[chosen],Number(draft.ml),byReagent[chosen].id==='water'?0:Number(draft.m));
   else if(a==='stir'){if(ensureFree()){if(motionSpeed){motion={...recordMotion('stir',v),start:performance.now(),speed:motionSpeed};refresh(false);schedulePaint();}else toast('搅拌示意已关闭；模型假设充分混合。');}}
@@ -868,13 +987,13 @@ let suppressClick=false;
 $('library-content').addEventListener('click',e=>{
   if(suppressClick){suppressClick=false;return;}
   const r=e.target.closest('[data-reagent]'),t=e.target.closest('[data-tool-kind]'),p=e.target.closest('[data-preset]');
-  if(r){const rr=byReagent[r.dataset.reagent];selectR(rr);openQuick(rr,selectedV());}
+  if(r&&!hand){const rr=byReagent[r.dataset.reagent];selectR(rr);openQuick(rr,selectedV());}
   else if(t){const k=t.dataset.toolKind;if(t.dataset.object==='v')addVessel(k);else addTool(k,selectedV());}
   else if(p)loadPreset(presets.find(q=>q.id===p.dataset.preset));
 });
 
 $('library-content').addEventListener('pointerdown',e=>{
-  const el=e.target.closest('[data-reagent],[data-tool-kind]');if(!el||e.button!==0||e.pointerType==='touch')return;
+  const el=e.target.closest('[data-reagent],[data-tool-kind]');if(!el||e.button!==0||e.pointerType==='touch'||hand)return;
   libDrag={el,ptr:e.pointerId,sx:e.clientX,sy:e.clientY,moved:false};
   el.setPointerCapture?.(e.pointerId);
 });
@@ -919,7 +1038,7 @@ function inspector(){
   $('inspector-title').textContent=vName(v);
   $('metrics').innerHTML=metric('pH',fmt(r?.pH))+metric('体积 / mL',fmt(volume(v),1))+metric('固相种数',r?.status==='ok'?r.solid.length:'—')+metric('离子强度 / M',sci(r?.ionicStrength),true)+(v.gas?metric('CO₂(g) / mmol',r?.status==='ok'?fmt((r.gas?.[0]?.mol||0)*1000,4):'—',true)+metric('虚拟分压 / bar',fmt(r?.gas?.[0]?.partialPressure,4),true):'');
   const st=!r?'求解中':r.status==='failed'?'计算失败':r.status==='empty'?'等待添加':'平衡已求解';
-  $('status').textContent=(busy()?'◌ ':'● ')+(sequence?'连续滴加中':motion?'动画播放中':st);
+  $('status').textContent=(busy()?'◌ ':'● ')+(hand?'手持倾倒中':sequence?'连续滴加中':motion?'动画播放中':st);
   $('status').className='ready '+(busy()?'busy':r?.status==='failed'?'error':'');
   let obs='尚未添加药品。';
   if(!r)obs='正在计算当前体系。';
@@ -927,6 +1046,7 @@ function inspector(){
   else if(r.status==='ok'){
     obs=(r.solid.length?'预测固相：'+r.solid.map(s=>s.label).join('、')+'。':'已建模相中未预测稳定固相。')+(v.gas&&r.gas?.[0]?.mol>1e-8?' 存在计算气相 CO₂。':'');
   }
+  if(hand)obs='正在转移工作液，右侧平衡数据为本次操作前的状态；松手后重新求解。';
   $('observation').innerHTML='<b>实验现象</b>'+esc(obs);
   if(tab==='log')$('analysis').innerHTML=state.log.length?state.log.slice().reverse().map((l,i)=>row(esc(l),String(state.log.length-i).padStart(2,'0'))).join(''):'<p class="muted">尚无记录。</p>';
   else if(r?.status!=='ok')$('analysis').innerHTML='<p class="muted">添加试剂并等待平衡计算。</p>';
@@ -941,8 +1061,8 @@ document.querySelector('.analysis-tabs').addEventListener('click',e=>{const b=e.
 function refresh(force=false){
   repairSelection();
   $('lab-title').textContent=state.title;$('lab-hint').textContent=state.caption;
-  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
-  $('stop').disabled=!sequence;$('stop').textContent=sequence?`■ 停止 · 剩余 ${sequence.remaining} 步`:'■ 停止连续操作';
+  $('undo').disabled=!undo.length||!!hand;$('redo').disabled=!redo.length||!!hand;
+  $('stop').disabled=!sequence&&!hand;$('stop').textContent=hand?'■ 停止倾倒':sequence?`■ 停止 · ${sequence.remaining} 步`:'■ 停止';
   $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
   $('guided').disabled=busy();$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
   renderContext(force);inspector();
@@ -951,11 +1071,11 @@ function refresh(force=false){
   $('clear-vessel').disabled=busy()||!volume(v);
 }
 $('undo').onclick=()=>restore('undo');$('redo').onclick=()=>restore('redo');
-$('stop').onclick=stopSequence;
+$('stop').onclick=()=>{if(hand)finishHand();else stopSequence();};
 $('guided').onclick=()=>loadPreset(presets.find(p=>p.id==='acid'),true);
 $('fit-bench').onclick=()=>{
   if(!ensureFree())return;
-  commit(()=>{state.vessels.forEach((v,i)=>{v.x=[.34,.73,.17,.83,.50,.50][i];v.y=i<2?.89:.48;});state.tools.filter(t=>!t.target).forEach((t,i)=>{t.x=.15+(i%4)*.22;t.y=.48;});state.bottles.forEach((b,i)=>{b.x=.12+(i%6)*.15;b.y=.37+Math.floor(i/6)*.25;});},'重新排布实验台');
+  commit(()=>{state.vessels.forEach((v,i)=>{v.x=[.34,.73,.17,.83,.50,.50][i];v.y=i<2?.89:.48;});state.tools.filter(t=>!t.target).forEach((t,i)=>{t.x=.15+(i%4)*.22;t.y=.48;});state.bottles.forEach((b,i)=>{b.x=.12+(i%6)*.15;b.y=.52+Math.floor(i/6)*.32;});},'重新排布实验台');
 };
 $('advanced-toggle').onclick=()=>{$('advanced').hidden=!$('advanced').hidden;$('advanced-toggle').textContent=$('advanced').hidden?'高级设置':'收起高级设置';};
 $('activity').onchange=()=>{if(!ensureFree())return;const v=selectedV(),value=$('activity').value;commit(()=>{v.activity=value;},'切换活度模型');};
@@ -967,43 +1087,50 @@ $('menu-btn').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('menu-btn').setA
 function closeMenu(){$('menu').hidden=true;$('menu-btn').setAttribute('aria-expanded','false');}
 $('safety').onclick=()=>{closeMenu();$('safety-dialog').showModal();};
 $('reset').onclick=()=>{closeMenu();confirmBox('新建实验','当前实验可通过撤销恢复。建议先导出重要记录。',()=>resetState(fresh(),'新建实验'));};
-$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.3.2',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.4',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{closeMenu();$('file').click();};
-$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
-let quick=null;
-function closeQuick(){quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
+$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
+function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
 function addStock(r,pos=null){
   if(!ensureFree())return;
   if(state.bottles.length>=12){toast('台面最多 12 个工作液瓶。');return;}
-  const i=state.bottles.length,b={id:id(),reagent:r.id,m:r.stock,left:50,x:pos?.x??(.14+i%5*.16),y:pos?.y??.48};
+  const i=state.bottles.length,b={id:id(),reagent:r.id,m:r.stock,left:50,capped:true,x:pos?.x??(.14+i%5*.16),y:pos?.y??.88};
   closeQuick();commit(()=>{state.bottles.push(b);selection={kind:'b',id:b.id};chosen=r.id;mode='bottle';},'从外部储备液建立 '+bName(b)+'（虚拟 50 mL）');
 }
 function stockContext(b){
   return heading('工作液瓶',bName(b)+' · '+fmt(b.m,3)+' mol/L',fmt(b.left,1)+' mL')+
-    '<p class="procedure">把工作液瓶拖到目标容器上，松手后确认剂量。瓶内液量将实际扣减；剩余试剂不返回原储备液。</p>'+
+    '<p class="procedure">点击瓶盖开盖；把工作液瓶拖到目标容器，按住倾倒，松手即停止。取用完及时盖回瓶盖。</p>'+
     fields(`<label>接收容器<select id="stock-target">${state.vessels.map(v=>opt(v.id,vName(v),state.selected)).join('')}</select></label>`+
-    action('stock-pour','取用加液',busy()||b.left<.01,true))+actions(action('stock-remove','移除工作液瓶',busy()));
+    action('stock-pour','手持倾倒',busy()||b.left<.01,true))+actions(action('stock-cap',b.capped?'打开瓶盖':'盖回瓶盖',busy())+action('stock-remove','移除工作液瓶',busy()));
 }
 function openQuick(r,v,b=null){
   if(!r||!v)return;
   if(busy()){lockMessage();return;}
-  quick={r:r.id,v:v.id,b:b?.id||null};
+  quick={r:r.id,v:v.id,b:b?.id||null,exact:!b,last:0};
   $('quick-target').textContent='接收容器 · '+vName(v);
   $('quick-name').textContent=r.name+' / '+r.label;
   $('quick-m').value=String(b?b.m:r.stock);
   $('quick-m').disabled=!!b||r.id==='water';
   $('quick-ml').value=String(Math.max(.01,Math.min(5,capacity(v)-volume(v),b?.left??Infinity)));
-  $('quick-stock').hidden=!b;if(b)$('quick-stock').textContent='工作液瓶剩余 '+fmt(b.left,2)+' mL';
+  $('quick-stock').hidden=true;
+  $('hand-controls').hidden=!b;$('exact-fields').hidden=!!b;
+  $('exact-toggle').setAttribute('aria-expanded','false');
+  if(b){$('hand-ml').textContent='0.00 mL';$('hand-left').textContent=fmt(b.left,2)+' mL';}
   $('quick-dose').hidden=false;document.body.classList.add('quick-open');
   if(innerWidth<=600)stage.scrollIntoView({block:'nearest',behavior:'auto'});
   positionQuick();updateQuick();schedulePaint();
 }
+
 function positionQuick(){
   if(!quick)return;const v=vBy(quick.v);if(!v){closeQuick();return;}
-  const g=vGeom(v),el=$('quick-dose'),ww=el.offsetWidth,hh=el.offsetHeight;
-  const right=g.x+g.half+16,left=g.x-g.half-ww-16;
-  const x=right+ww<view.w-7?right:left>=7?left:clamp(g.x-ww/2,8,view.w-ww-8);
-  const y=clamp(g.mouthY-20,8,Math.max(8,view.h-hh-8));
+  const g=vGeom(v),el=$('quick-dose'),dock=$('quick-dock');
+  const useDock=view.w<620||view.h<300;
+  if(!hand&&el.parentElement!==(useDock?dock:stage))(useDock?dock:stage).append(el);
+  if(useDock)return;
+  const q=worldToScreen({x:g.x,y:g.mouthY},camera),half=g.half*camera.z,ww=el.offsetWidth,hh=el.offsetHeight;
+  const right=q.x+half+16,left=q.x-half-ww-16;
+  const x=right+ww<view.w-7?right:left>=7?left:clamp(q.x-ww/2,8,view.w-ww-8);
+  const y=clamp(q.y-20,8,Math.max(8,view.h-hh-8));
   el.style.left=x+'px';el.style.top=y+'px';
 }
 function updateQuick(){
@@ -1012,19 +1139,116 @@ function updateQuick(){
   if(!v||quick.b&&!b){closeQuick();return;}
   const ml=Number($('quick-ml').value),m=Number($('quick-m').value),room=Math.max(0,capacity(v)-volume(v));
   let msg='剩余容量 '+fmt(room,1)+' mL · 确认后播放倾倒动画。';
-  let valid=Number.isFinite(ml)&&ml>=.01&&ml<=room+1e-9&&ml<=(b?.left??Infinity)+1e-9&&(r.id==='water'||Number.isFinite(m)&&m>=1e-6&&m<=.5);
+  let valid=Number.isFinite(ml)&&ml>=.01&&ml<=room+1e-9&&ml<=(b?.left??Infinity)+1e-9&&(r.id==='water'||Number.isFinite(m)&&m>=1e-6&&m<=.5)&&v.doses.length<300;
   if(!valid)msg='请检查浓度、余量或目标容量。';
+  if(b){
+    const allowed=pourAllowed(b,room,!!mouthTool(v))&&v.doses.length<300&&!busy();
+    $('cap-status').textContent=b.capped?'瓶盖已关闭':'瓶盖已打开';
+    $('quick-cap').textContent=b.capped?'开盖':'盖回';
+    $('quick-cap').disabled=busy();$('quick-hold').disabled=!allowed&&!hand;
+    $('quick-one').disabled=!allowed||b.left<1||room<1;
+    $('exact-toggle').disabled=!!hand;
+    $('hand-ml').textContent=fmt(hand?.amount??quick.last,2)+' mL';
+    $('hand-left').textContent=fmt(b.left-(hand?.amount||0),2)+' mL';
+    msg=b.capped?'请先打开瓶盖。取用完及时盖回。':'按住自动倾倒；也可拖动瓶旁旋转手柄控制角度。松手结束。';
+    if(b.capped)valid=false;
+    if(b.left<.01||room<.01||v.doses.length>=300)msg='瓶内余量或接收容量不足。';
+  }
   if(mouthTool(v)){msg='瓶口已连接仪器，请先断开或通过该仪器滴加。';valid=false;}
-  if(busy()){msg='当前操作尚未结束。';valid=false;}
+  if(busy()&&!hand){msg='当前操作尚未结束。';valid=false;}
+  if(hand){msg='正在手持倾倒，松手停止。';valid=false;}
+  $('quick-close').disabled=!!hand;
   $('quick-note').textContent=msg;$('quick-confirm').disabled=!valid;
 }
+function toggleCap(b){
+  if(!b||!ensureFree())return;
+  commit(()=>{b.capped=!b.capped;},bName(b)+(b.capped?' · 盖回瓶盖':' · 打开瓶盖（瓶盖内面朝上放置）'));
+}
+function updateCameraUI(){
+  $('zoom-reset').textContent=Math.round(camera.z*100)+'%';
+  $('zoom-out').disabled=camera.z<=CAMERA_LIMITS.min+1e-6;
+  $('zoom-in').disabled=camera.z>=CAMERA_LIMITS.max-1e-6;
+  $('pan-mode').setAttribute('aria-pressed',String(panMode));stage.classList.toggle('pan-active',panMode);
+}
+function setZoom(z,anchor={x:view.w/2,y:view.h/2}){
+  if(hand||drag||libDrag)return;camera=zoomCamera(camera,z,anchor,view.w,view.h);updateCameraUI();positionQuick();schedulePaint();
+}
+function startHand(ptr=null,origin=null){
+  if(!quick?.b||busy())return false;
+  const v=vBy(quick.v),b=bBy(quick.b);
+  if(!v||!pourAllowed(b,capacity(v)-volume(v),!!mouthTool(v))||v.doses.length>=300){updateQuick();return false;}
+  const g=vGeom(v),q=worldToScreen({x:g.x,y:g.mouthY},camera);
+  const popup=$('quick-dose'),popupRight=popup.parentElement===stage&&parseFloat(popup.style.left)>q.x;
+  let side=popupRight?-1:q.x<view.w*.46?1:-1;
+  // Prefer the side away from the popup, except when that side would clip badly.
+  if(side===-1&&q.x<100*g.s*camera.z)side=1;
+  if(side===1&&view.w-q.x<100*g.s*camera.z)side=-1;
+  hand={b:b.id,v:v.id,ptr,amount:0,elapsed:0,angle:0,last:performance.now(),side,manual:!!origin,origin,targetAngle:0};
+  $('quick-hold').classList.add('holding');$('quick-hold').textContent='松手停止';
+  stage.classList.add('hand-active');
+  $('stop').disabled=false;$('stop').textContent='■ 停止倾倒';
+  $('undo').disabled=true;$('redo').disabled=true;
+  inspector();updateQuick();schedulePaint();return true;
+}
+function tickHand(now){
+  const h=hand;if(!h)return;
+  const b=bBy(h.b),v=vBy(h.v);if(!b||!v||b.capped){cancelHand();return;}
+  const dt=clamp((now-h.last)/1000,0,.12);h.last=now;h.elapsed+=dt;
+  const remaining=b.left-h.amount;
+  const automatic=126+54*clamp((8-remaining)/8);
+  const aim=h.manual?h.targetAngle:automatic;
+  if(motionSpeed===0)h.angle=aim;
+  else if(h.elapsed<.20)h.angle=0;
+  else h.angle+=clamp(aim-h.angle,-dt*430,dt*430);
+
+  h.amount=advanceHandPour(h.amount,dt,h.angle,b.left,capacity(v)-volume(v));
+  $('hand-ml').textContent=fmt(h.amount,2)+' mL';$('hand-left').textContent=fmt(b.left-h.amount,2)+' mL';
+  if(Math.min(b.left,capacity(v)-volume(v))-h.amount<.000001)finishHand();
+}
+function clearHandUI(){
+  $('quick-hold').classList.remove('holding');$('quick-hold').textContent='按住倾倒 · 松手停止';stage.classList.remove('hand-active');
+  $('motion-label').hidden=true;
+}
+function cancelHand(){
+  if(!hand)return;hand=null;clearHandUI();refresh(false);schedulePaint();
+}
+function finishHand(){
+  if(!hand)return;
+  const h=hand,b=bBy(h.b),v=vBy(h.v),pose=handPose(h);
+  hand=null;clearHandUI();
+  if(!b||!v||!pourAllowed(b,capacity(v)-volume(v),!!mouthTool(v))){refresh(false);schedulePaint();return;}
+  const ml=dispensedAmount(h.amount,b.left,capacity(v)-volume(v));
+  if(quick)quick.last=ml;
+  if(ml<.01){refresh(false);schedulePaint();return;}
+  // Dispense exactly once. The continuous volume preview is not committed earlier.
+  const anim=recordMotion('settle',v,{from:volume(v)+ml,to:volume(v)+ml,bottle:b.id,
+    returnPose:pose?{x:pose.x,y:pose.y,angle:pose.angle}:null,duration:1300});
+  commit(()=>{b.left=Math.max(0,b.left-ml);v.doses.push({id:b.reagent,ml,m:b.m});state.selected=v.id;selection={kind:'v',id:v.id};mode='add';},`${bName(b)} 手持倾倒 ${fmt(ml,2)} mL → ${vName(v)}`,anim);
+}
+$('quick-cap').onclick=()=>{const b=bBy(quick?.b);if(b)toggleCap(b);};
+$('quick-hold').addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;e.preventDefault();if(startHand(e.pointerId))$('quick-hold').setPointerCapture?.(e.pointerId);
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])$('quick-hold').addEventListener(event,e=>{if(hand&&hand.ptr===e.pointerId)finishHand();});
+$('quick-hold').addEventListener('keydown',e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat)startHand('key');}});
+$('quick-hold').addEventListener('keyup',e=>{if([' ','Enter'].includes(e.key)&&hand?.ptr==='key'){e.preventDefault();finishHand();}});
+$('quick-hold').addEventListener('blur',()=>{if(hand?.ptr==='key')finishHand();});
+$('quick-one').onclick=()=>{if(!quick)return;const b=bBy(quick.b);if(b)addDose(vBy(quick.v),byReagent[b.reagent],1,b.m,b);};
+$('exact-toggle').onclick=()=>{if(!quick)return;quick.exact=!quick.exact;$('exact-fields').hidden=!quick.exact;$('exact-toggle').setAttribute('aria-expanded',String(quick.exact));positionQuick();};
+$('zoom-in').onclick=()=>setZoom(camera.z*1.2);
+$('zoom-out').onclick=()=>setZoom(camera.z/1.2);
+$('zoom-reset').onclick=()=>{if(!hand){camera={z:1,x:0,y:0};updateCameraUI();positionQuick();schedulePaint();}};
+$('pan-mode').onclick=()=>{if(!hand){panMode=!panMode;updateCameraUI();}};
+window.addEventListener('blur',()=>{if(hand)finishHand();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&hand)finishHand();});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&hand){e.preventDefault();finishHand();}});
 $('quick-close').onclick=closeQuick;
 $('quick-m').oninput=updateQuick;$('quick-ml').oninput=updateQuick;
-$('quick-dose').addEventListener('keydown',e=>{if(e.key==='Escape')closeQuick();if(e.key==='Enter'&&!$('quick-confirm').disabled){e.preventDefault();$('quick-confirm').click();}});
+$('quick-dose').addEventListener('keydown',e=>{if(e.key==='Escape'){if(hand)finishHand();else closeQuick();}if(e.key==='Enter'&&e.target.matches('input')&&!$('quick-confirm').disabled){e.preventDefault();$('quick-confirm').click();}});
 $('quick-confirm').onclick=()=>{if(!quick)return;const r=byReagent[quick.r],v=vBy(quick.v),b=bBy(quick.b);addDose(v,r,Number($('quick-ml').value),r.id==='water'?0:Number($('quick-m').value),b);};
 ctxEl.addEventListener('change',e=>{if(e.target.id==='stock-target'){state.selected=e.target.value;save();inspector();}});
 $('stock-add').onclick=()=>addStock(byReagent[chosen]);
 $('focus-mode').onclick=()=>{const on=document.body.classList.toggle('focus-lab');$('focus-mode').setAttribute('aria-pressed',String(on));measure();positionQuick();schedulePaint();};
-window.addEventListener('resize',()=>{measure();positionQuick();schedulePaint();});
+window.addEventListener('resize',()=>{if(hand)finishHand();measure();positionQuick();schedulePaint();});
 setupWorker();renderLibrary(true);compute();refresh(true);schedulePaint();
-if(migration){save();toast('已迁移旧版存档；缺少准备记录的旧仪器需重新准备。');}
+if(migration){save();toast('已迁移旧版存档；工作液瓶默认盖好。');}

@@ -18,3 +18,31 @@
 @media(max-width:600px){.focus-lab .layout{display:flex}.focus-lab #stage{height:350px}#stage{height:350px}#quick-dose{width:210px;padding:9px}.top{gap:5px}.top-buttons{gap:3px}.top-buttons>button{padding:6px 7px}#stock-add{padding:5px 6px}.bench-footer{gap:3px}}
 
 .quick-open #context{display:none}.quick-open .hint-line{padding-top:12px}
+
+/* v0.4: instrument-first controls, camera and direct hold-to-pour. */
+.bench-controls{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.camera-controls{display:flex;gap:2px;align-items:center;border:1px solid #d7e5dd;background:#f5f9f6;padding:2px;border-radius:7px}
+.camera-controls button{font-size:12px;padding:5px 7px;border:0;background:transparent;border-radius:4px;line-height:1.2;min-width:24px}
+.camera-controls button:hover{background:#dceee4}
+.camera-controls #zoom-reset{font-size:11px;font-variant-numeric:tabular-nums;min-width:46px}
+.camera-controls #pan-mode[aria-pressed=true]{background:#cfe8dc;color:#216e5b;font-weight:700}
+#stage.pan-active #bench{cursor:move}
+#stage.hand-active #bench{cursor:default}
+#quick-dose{width:min(254px,calc(100% - 16px))}
+.cap-row{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:6px 0 9px;font-size:11px;color:#55776c}
+.cap-row button{font-size:11px;padding:5px 9px}
+.hand-meter{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:0 0 8px}
+.hand-meter>div{padding:7px;background:#f0f6f1;border-radius:6px}
+.hand-meter small{display:block;font-size:10px;margin-bottom:3px}
+.hand-meter strong{font-size:16px;font-variant-numeric:tabular-nums;color:#246f5e}
+.hold-control{width:100%;padding:11px 4px;touch-action:none;user-select:none;min-height:42px}
+.hold-control.holding{background:#174f48;box-shadow:inset 0 0 0 2px #6bb5a0}
+.hold-actions{display:flex;gap:5px;margin-top:6px}
+.hold-actions button{flex:1;font-size:11px;padding:6px 4px}
+#exact-fields{margin-top:6px}
+#quick-confirm{margin-top:6px}
+#quick-note{min-height:16px;margin-bottom:0}
+#quick-stock{margin:3px 0}
+@media(max-width:600px){.bench-toolbar{flex-wrap:wrap}.bench-controls{gap:4px}.camera-controls button{padding:5px 6px}#quick-dose{width:214px}.hand-meter strong{font-size:14px}.hand-meter>div{padding:5px}.hold-control{font-size:12px;min-height:40px}}
+
+#quick-dock:empty{display:none}#quick-dock #quick-dose{position:static;width:100%;border:0;border-top:1px solid #d9e8e0;border-radius:0;box-shadow:none;padding:12px 15px}#quick-dock .hand-meter{grid-template-columns:1fr 1fr}#quick-dock .quick-head{margin-bottom:6px}
