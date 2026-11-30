@@ -2,6 +2,7 @@ import {reagents,byReagent,presets,solids,species,components} from './chemistry/
 import {solve,inventory} from './chemistry/equilibrium.js';
 import {splitMixture,filterMixture,ventMixture} from './chemistry/operations.js';
 import {balance} from './chemistry/balance.js';
+import {THERMAL,HEAT_NAMES,pureWater,heatingEligible,heatCapacity,waterPKw,hotWaterResult,newHeatRecord,advanceHeat,validateHeat} from './chemistry/thermal.js';
 import {POWDERS,powderBy,DRY_NAMES,DRY_CAP,DISH_MG,mgFromG,makeDry,validateDry,sampleSolid,spoonToDish,placeDish,tareDish,balanceReading,recordMass,powderTotals,dissolveSolid} from './chemistry/dry.js';
 import {clientToScene,chooseDropTarget} from './chemistry/interaction.js';
 import {CAMERA_LIMITS,BOTTLE_PROFILE,bottleRetention,clampCamera,worldToScreen,screenToWorld,zoomCamera,panCamera,pourAllowed,pourRate,advanceHandPour,dispensedAmount} from './chemistry/scene.js';
@@ -20,8 +21,8 @@ const fmt=(x,n=2)=>Number.isFinite(x)?x.toFixed(n):'—';
 const sci=x=>Number.isFinite(x)?x.toExponential(3):'—';
 const newV=(type='beaker',x=.50,y=.89)=>({id:id(),type,x,y,doses:[],activity:'davies',gas:false,history:[]});
 const newT=(kind,target=null)=>({id:id(),kind,target,x:.2,y:.42,reagent:'NaOH',m:.05,left:0,used:0,step:0,initial:null,residue:[]});
-function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],dry:[],selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
-const storageKey='openchemlab-v050';
+function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],dry:[],heat:{items:[],record:null},selected:v.id,log:[],waste:[],vented:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
+const storageKey='openchemlab-v051';
 function normalize(raw){
   const s=copy(raw);
   if(!s||!Array.isArray(s.vessels)||s.vessels.length<1||s.vessels.length>6)throw Error('容器数量不正确');
@@ -71,6 +72,7 @@ function normalize(raw){
     bids.add(b.id);b.capped=b.capped!==false;
   }
   s.dry=validateDry(s.dry??[]);
+  s.heat=validateHeat(s.heat,s.vessels,s.tools);
   s.log=Array.isArray(s.log)?s.log.filter(x=>typeof x==='string').map(x=>x.slice(0,240)).slice(-200):[];
   s.waste=Array.isArray(s.waste)?s.waste.filter(w=>w&&typeof w.label==='string'&&Number.isFinite(w.ml)&&w.ml>=0&&w.ml<=1000&&w.totals&&typeof w.totals==='object'&&Object.entries(w.totals).every(([k,n])=>Object.hasOwn(components,k)&&Number.isFinite(n)&&n>=0)).slice(-500):[];
   s.vented=Number.isFinite(s.vented)&&s.vented>=0?s.vented:0;
@@ -79,11 +81,12 @@ function normalize(raw){
   return s;
 }
 let state=fresh(),migration=false;
-try{for(const key of [storageKey,'openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
+try{for(const key of [storageKey,'openchemlab-v050','openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
 let selection={kind:'v',id:state.selected},chosen='HCl',lib='reagents',tab='species',mode='add';
 let undo=[],redo=[],draft={},draftKey='',resultCache=new Map(),requests=new Map(),serial=0,worker=null;
 let motion=null,sequence=null,raf=0,drag=null,libDrag=null,hover=null,view=null;
 let camera={z:1,x:0,y:0},panMode=false,panning=null,quick=null,hand=null;
+let heatRun=null,heatOpen=false,heatLastUI=0,heatLastSave=0,heatReadoutTemp=25;
 let motionSpeed=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
 const vBy=x=>state.vessels.find(v=>v.id===x);
 const tBy=x=>state.tools.find(t=>t.id===x);
@@ -93,20 +96,31 @@ const selectedB=()=>selection.kind==='b'?bBy(selection.id):null;
 const dryBy=x=>state.dry.find(d=>d.id===x);
 const dryKind=k=>state.dry.find(d=>d.kind===k);
 const selectedDry=()=>selection.kind==='d'?dryBy(selection.id):null;
+const heatBy=x=>state.heat.items.find(a=>a.id===x);
+const heatKind=k=>state.heat.items.find(a=>a.kind===k);
+const selectedHeat=()=>selection.kind==='h'?heatBy(selection.id):null;
+const heatV=()=>vBy(heatKind('heater')?.target);
+const tempFor=v=>v&&state.heat.record?.v===v.id?state.heat.record.temp:25;
+const thermalHot=()=>state.heat.record?.temp>25;
+const thermalLock=()=>!!heatRun||thermalHot();
+const heatOccupied=v=>!!v&&state.tools.some(a=>a.target===v.id);
+const heatEligible=v=>heatingEligible(v,heatOccupied(v));
+
 const dryName=d=>d.kind==='jar'?powderBy[d.reagent].label+' 固体':DRY_NAMES[d.kind];
 const grams=n=>fmt(n/1000,3)+' g';
 let dryDraft={jar:'',g:'.250',v:''};
 
-const selectedV=()=>vBy(selection.kind==='v'?selection.id:tBy(selection.id)?.target)||vBy(state.selected)||state.vessels[0];
+const selectedV=()=>vBy(selection.kind==='v'?selection.id:(selectedHeat()?.target||tBy(selection.id)?.target))||vBy(state.selected)||state.vessels[0];
 const selectedT=()=>selection.kind==='t'?tBy(selection.id):null;
 const vName=v=>`${V_NAMES[v.type]} ${String(state.vessels.indexOf(v)+1).padStart(2,'0')}`;
 const tName=t=>`${T_NAMES[t.kind]} ${String(state.tools.filter(q=>q.kind===t.kind).indexOf(t)+1).padStart(2,'0')}`;
 const keyFor=v=>JSON.stringify([v.doses,v.activity,!!v.gas]);
 const optionsFor=v=>({activity:v.activity,gas:!!v.gas});
-const entry=v=>v&&resultCache.get(v.id)?.key===keyFor(v)?resultCache.get(v.id).result:null;
+const entry=v=>v&&tempFor(v)>25?hotWaterResult(tempFor(v),volume(v)):v&&resultCache.get(v.id)?.key===keyFor(v)?resultCache.get(v.id).result:null;
 const ready=v=>!!v&&!!entry(v);
 const pending=()=>state.vessels.some(v=>!ready(v));
-const busy=()=>!!motion||pending()||!!sequence||!!hand;
+const normalBusy=()=>!!motion||pending()||!!sequence||!!hand;
+const busy=()=>normalBusy()||thermalLock();
 const isSolved=v=>entry(v)?.status==='ok';
 const hasStand=v=>!!v&&state.tools.some(t=>t.kind==='stand'&&t.target===v.id);
 const mouthTool=v=>state.tools.find(t=>t.kind!=='stand'&&t.target===v.id);
@@ -154,8 +168,11 @@ function compute(){
 function stopSequence(){if(sequence){clearTimeout(sequence.timer);sequence=null;refresh(false);}}
 function stopMotion(){motion=null;$('motion-label').hidden=true;schedulePaint();}
 function repairSelection(){
-  if(selection.kind==='t'&&!tBy(selection.id)||selection.kind==='v'&&!vBy(selection.id)||selection.kind==='b'&&!bBy(selection.id)||selection.kind==='d'&&!dryBy(selection.id)){selection={kind:'v',id:state.selected};mode='add';}
+  if(selection.kind==='t'&&!tBy(selection.id)||selection.kind==='v'&&!vBy(selection.id)||selection.kind==='b'&&!bBy(selection.id)||selection.kind==='d'&&!dryBy(selection.id)||selection.kind==='h'&&!heatBy(selection.id)){selection={kind:'v',id:state.selected};mode='add';}
   if(!vBy(state.selected))state.selected=state.vessels[0].id;
+  for(const a of state.heat.items)if(a.target&&(!vBy(a.target)||!thermalLock()&&!heatEligible(vBy(a.target))))a.target=null;
+  const hr=state.heat.record,hv=hr&&vBy(hr.v);
+  if(hr&&!thermalLock()&&(!hv||!heatEligible(hv)||Math.abs(volume(hv)-hr.ml)>1e-7))state.heat.record=null;
 }
 function commit(fn,msg,animate=null){
   const before=copy(state);fn();if(msg)note(msg);
@@ -164,21 +181,22 @@ function commit(fn,msg,animate=null){
   compute();save();refresh(true);schedulePaint();
 }
 function restore(dir){
-  if(hand)return;closeQuick();stopSequence();stopMotion();cancelRequests();
+  if(hand)return;if(heatRun)finishHeat('已停止热学操作');closeQuick();stopSequence();stopMotion();cancelRequests();
   const src=dir==='undo'?undo:redo,dst=dir==='undo'?redo:undo;if(!src.length)return;
   dst.push(copy(state));state=src.pop();repairSelection();compute();save();refresh(true);schedulePaint();
 }
-function selectDry(d){if(!d||hand)return;closeQuick();selection={kind:'d',id:d.id};mode='dry';if(d.kind==='jar')dryDraft.jar=d.id;refresh(true);schedulePaint();}
-function selectV(v,keepMode=false){if(!v||hand)return;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
-function selectT(t){if(!t||hand)return;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
+function selectDry(d){if(!d||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'d',id:d.id};mode='dry';if(d.kind==='jar')dryDraft.jar=d.id;refresh(true);schedulePaint();}
+function selectV(v,keepMode=false){if(!v||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
+function selectT(t){if(!t||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
 function selectR(r,v=selectedV()){if(!r||!v)return;chosen=r.id;selectV(v);renderLibrary(false);if(innerWidth<=600)$('context').scrollIntoView({block:'nearest',behavior:'auto'});}
-function lockMessage(){toast('请等待计算或动画结束；可停止连续操作。');}
+function lockMessage(){toast(thermalLock()?'热态实验已锁定其他物料操作；请先停止加热并冷却至室温。':'请等待计算或动画结束；可停止连续操作。');}
 function ensureFree(){if(busy()){lockMessage();return false;}return true;}
 function confirmBox(title,msg,action){
   const d=$('confirm-dialog');$('confirm-title').textContent=title;$('confirm-text').textContent=msg;
   d.returnValue='cancel';d.onclose=()=>{d.onclose=null;if(d.returnValue==='ok')action();};d.showModal();
 }
 function resetState(s,msg){
+  if(heatRun)finishHeat('已停止热学操作');heatOpen=false;$('heat-vessel').value='';
   closeQuick();stopSequence();stopMotion();cancelRequests();resultCache.clear();
   commit(()=>{state=s;selection={kind:'v',id:s.selected};mode='add';draftKey='';},msg);
 }
@@ -361,8 +379,10 @@ function vesselShape(v){
 function vGeom(v){
   const {w,h,s}=view,shape=vesselShape(v),op=mouthTool(v);
   const extra=op?.kind==='burette'?(currentStep(op)==='funnel'?199:177):op?.kind==='dropper'?105:op?.kind==='funnel'?70:0;
-  const left=Math.max(shape.half*s+15,hasStand(v)?106*s+8:0),right=shape.half*s+15,top=(shape.height+extra+17)*s+8;
-  const bottom=h-48;
+  const heater=heatKind('heater')?.target===v.id,probe=heatKind('probe')?.target===v.id;
+  const margin=probe?136*s+7:heater?95*s+7:0;
+  const left=Math.max(shape.half*s+15,hasStand(v)?106*s+8:0,margin),right=Math.max(shape.half*s+15,margin),top=(shape.height+extra+17+(probe?35:0))*s+8;
+  const bottom=h-48-(heater?46*s:0);
   const y=clamp(v.y*h,Math.min(Math.max(top,h*.46),bottom),bottom);
   return {x:clamp(v.x*w,left,w-right),y,s,shape,mouthY:y-shape.height*s,half:shape.half*s};
 }
@@ -487,7 +507,10 @@ function paintVessel(v,g,visual,angle=0,ghost=false){
     ctx.beginPath();ctx.ellipse(x,y-shape.height*s,shape.rim*s,2.4*s,0,0,Math.PI*2);ctx.strokeStyle='#86a8a3';ctx.lineWidth=1*s;ctx.stroke();
   }
   if(!angle)text(ctx,capacity(v)+' mL',x,y-44*s,8*s,'#7c9992');
-  if(!ghost){text(ctx,vName(v),x,y+17*s,11*s,'#2f5953','center','650');text(ctx,fmt(visual.ml,1)+' mL',x,y+30*s,10*s,'#718b83');}
+  if(!ghost){
+    if(heatKind('heater')?.target===v.id&&!angle)text(ctx,vName(v)+' · '+fmt(visual.ml,1)+' mL',x,y-shape.height*s-16*s,10*s,'#365f54','center','650');
+    else{text(ctx,vName(v),x,y+17*s,11*s,'#2f5953','center','650');text(ctx,fmt(visual.ml,1)+' mL',x,y+30*s,10*s,'#718b83');}
+  }
   return {mouth:transform([angle>=0?shape.rim:-shape.rim,-shape.height]),pts};
 }
 function drawStand(t,g){
@@ -830,6 +853,7 @@ function renderCanvas(now=performance.now()){
   boxes=[];
   const pose=transferPose(motion,p);
   const prepWaste=motion?.type==='prep'&&['clean','condition','purge'].includes(motion.event)&&tBy(motion.tool)?.kind==='burette'&&p<1;
+  for(const a of state.heat.items.filter(a=>a.kind==='heater')){const g=heatGeo(a);paintHeat(a,g,now);boxes.push(heatBox(a,g));}
   for(const t of state.tools.filter(t=>t.kind==='stand')){const g=toolGeo(t);drawStand(t,g);boxes.push({kind:'t',id:t.id,x:g.x-18*s,y:g.y-g.h,w:36*s,h:g.h+12*s,geo:g});}
   let poseMouth=null;
   for(const v of state.vessels){
@@ -841,6 +865,7 @@ function renderCanvas(now=performance.now()){
   for(const t of state.tools.filter(t=>t.kind!=='stand')){
     const g=toolGeo(t);drawTool(t,g,p);boxes.push({kind:'t',id:t.id,x:g.x-g.w/2-6,y:g.y-g.h-6,w:g.w+12,h:g.h+18,geo:g});
   }
+  for(const a of state.heat.items.filter(a=>a.kind==='probe')){const g=heatGeo(a);paintHeat(a,g,now);boxes.push(heatBox(a,g));}
   for(const b of state.bottles){
     if(hand?.b===b.id||motion?.bottle===b.id&&(motion.type==='settle'?p<.3:p<1))continue;
     const g=bottleGeo(b);paintStock(b,g);boxes.push({kind:'b',id:b.id,x:g.x-34*s,y:g.y-102*s,w:68*s,h:132*s,geo:g});paintPourGrip(b,g);
@@ -853,6 +878,7 @@ function renderCanvas(now=performance.now()){
     boxes.push({kind:'d',id:d.id,x:g.x-g.w/2-5,y:g.y-g.h-5,w:g.w+10,h:g.h+15,geo:g});
   }
   paintDryMotion(p);
+  paintHeatEffects(now);
   if(prepWaste){
     const v=vBy(motion.v),g=vGeom(v),t=tBy(motion.tool),a=toolGeo(t);
     const top=g.mouthY+8*s,base=g.y;
@@ -862,6 +888,7 @@ function renderCanvas(now=performance.now()){
     const q=(p*3)%1;ctx.beginPath();ctx.ellipse(a.x,a.y+(top+7*s-a.y)*q,2.3*s,3.5*s,0,0,Math.PI*2);ctx.fillStyle='#80b5c0';ctx.fill();ctx.restore();
   }
   drawEffects(motion,p,pose,poseMouth);paintHand(now);ctx.restore();
+  if(heatRun){$('motion-label').hidden=false;$('motion-label').textContent=(heatRun.power?'加热':'自然冷却')+' · '+fmt(heatReadoutTemp,1)+' ℃';}
   if(hand){$('motion-label').hidden=false;$('motion-label').textContent='倾斜 '+Math.round(hand.angle)+'° · '+fmt(hand.amount,2)+' mL';}
   if(motion){
     const labels={scoop:'药匙取样', 'weigh-transfer':'转移至称量皿', 'solid-add':'固体加入 · 溶解示意',settle:'混合与平衡计算',pour:'倾倒试剂',transfer:'沿玻璃棒转移',instrument:'滴加 · 逐步计算',filter:'重力过滤 · 理想近似',stir:'轻柔搅拌',prep:motion.caption||'准备仪器',vent:'虚拟气相排出'};
@@ -878,7 +905,7 @@ function renderCanvas(now=performance.now()){
   }
 }
 function schedulePaint(){if(raf)return;raf=requestAnimationFrame(paintTick);}
-function paintTick(now){raf=0;if(hand)tickHand(now);renderCanvas(now);if(hand||drag||libDrag||panning||motion&&motion.hold===undefined&&(now-motion.start)*motion.speed<motion.duration)schedulePaint();}
+function paintTick(now){raf=0;if(hand)tickHand(now);if(heatRun)tickHeat(now);renderCanvas(now);if(heatRun||hand||drag||libDrag||panning||motion&&motion.hold===undefined&&(now-motion.start)*motion.speed<motion.duration)schedulePaint();}
 const resizeObserver=new ResizeObserver(()=>{measure();positionQuick();schedulePaint();});
 resizeObserver.observe(stage);measure();
 function screenPos(e){return clientToScene(e.clientX,e.clientY,canvas.getBoundingClientRect(),view.w,view.h);}
@@ -897,16 +924,16 @@ function nearV(x,y,kind){
     if(d<dist&&d<Math.max(60,80*view.s)){best=v;dist=d;}
   }return best;
 }
-function selectB(b){if(!b||hand)return;closeQuick();selection={kind:'b',id:b.id};mode='bottle';chosen=b.reagent;refresh(true);renderLibrary(false);schedulePaint();}
+function selectB(b){if(!b||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'b',id:b.id};mode='bottle';chosen=b.reagent;refresh(true);renderLibrary(false);schedulePaint();}
 function startDrag(e){
   if(hand)return;
   if((panMode&&e.button===0)||e.button===1){e.preventDefault();const p=screenPos(e);panning={ptr:e.pointerId,x:p.x,y:p.y};canvas.setPointerCapture?.(e.pointerId);return;}
   if(e.button!==0)return;
   const q=pos(e),obj=hit(q.x,q.y);if(!obj)return;
   if(obj.kind==='grip'){e.preventDefault();if(startHand(e.pointerId,screenPos(e)))canvas.setPointerCapture?.(e.pointerId);return;}
-  if(obj.kind==='v')selectV(vBy(obj.id));else if(obj.kind==='b')selectB(bBy(obj.id));else if(obj.kind==='d')selectDry(dryBy(obj.id));else selectT(tBy(obj.id));
+  if(obj.kind==='v')selectV(vBy(obj.id));else if(obj.kind==='b')selectB(bBy(obj.id));else if(obj.kind==='d')selectDry(dryBy(obj.id));else if(obj.kind==='h')selectHeat(heatBy(obj.id));else selectT(tBy(obj.id));
   if(busy())return;
-  const item=obj.kind==='v'?vBy(obj.id):obj.kind==='b'?bBy(obj.id):obj.kind==='d'?dryBy(obj.id):tBy(obj.id);
+  const item=obj.kind==='v'?vBy(obj.id):obj.kind==='b'?bBy(obj.id):obj.kind==='d'?dryBy(obj.id):obj.kind==='h'?heatBy(obj.id):tBy(obj.id);
   const gg=obj.geo;
   const capHit=obj.kind==='b'&&Math.abs(q.x-gg.x)<17*gg.s&&q.y>=gg.y-104*gg.s&&q.y<=gg.y-78*gg.s;
   const controlHit=obj.kind==='t'&&(item.kind==='burette'&&Math.abs(q.y-(gg.y-21*gg.s))<10*gg.s||item.kind==='dropper'&&Math.abs(q.y-(gg.y-92*gg.s))<15*gg.s);
@@ -918,9 +945,12 @@ function moveDrag(e){
   if(panning&&e.pointerId===panning.ptr){const p=screenPos(e);camera=panCamera(camera,p.x-panning.x,p.y-panning.y,view.w,view.h);panning.x=p.x;panning.y=p.y;positionQuick();schedulePaint();return;}
   if(!drag||e.pointerId!==drag.ptr)return;const q=pos(e),d=drag;
   if(Math.hypot(q.x-d.sx,q.y-d.sy)>5)d.moved=true;if(!d.moved)return;
-  const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):tBy(d.id);if(!obj)return;
+  const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):d.kind==='h'?heatBy(d.id):tBy(d.id);if(!obj)return;
   const x=q.x-d.dx,y=q.y-d.dy;
   obj.x=clamp(x/view.w);obj.y=clamp(y/view.h);
+  if(d.kind==='h'){
+    obj.target=null;hover=dropV(q);$('drag-label').hidden=false;$('drag-label').textContent=hover?'松开：连接 '+vName(hover):'松开：放置 '+HEAT_NAMES[obj.kind];
+  }
   if(d.kind==='d'){
     hover=dropV(q);$('drag-label').hidden=false;$('drag-label').textContent=dryDragHint(obj,q);
   }
@@ -944,7 +974,14 @@ function endDrag(e,cancel=false){
   if(!cancel&&Math.hypot(q.x-d.sx,q.y-d.sy)>5)d.moved=true;
   if(cancel){state=d.before;repairSelection();refresh(true);schedulePaint();return;}
   if(d.moved){
-    const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):tBy(d.id);
+    const obj=d.kind==='v'?vBy(d.id):d.kind==='b'?bBy(d.id):d.kind==='d'?dryBy(d.id):d.kind==='h'?heatBy(d.id):tBy(d.id);
+    if(obj&&d.kind==='h'){
+      const before=d.before.heat.items.find(a=>a.id===obj.id);
+      Object.assign(obj,before);
+      const target=inStage(q)?dropV(q):null;
+      if(target){attachHeat(obj,target);schedulePaint();return;}
+      obj.target=null;obj.x=clamp((q.x-d.dx)/view.w);obj.y=clamp((q.y-d.dy)/view.h);
+    }
     if(obj&&d.kind==='d'){
       const original=d.before.dry.find(a=>a.id===obj.id);
       obj.x=original.x;obj.y=original.y;
@@ -963,8 +1000,10 @@ function endDrag(e,cancel=false){
       const g=toolGeo(obj),v=nearV(g.x,g.y,obj.kind);
       if(v&&validConnection(obj,v)){obj.target=v.id;state.selected=v.id;}
     }
-    undo.push(d.before);undo=undo.slice(-80);redo=[];note('移动 '+(d.kind==='v'?vName(obj):d.kind==='b'?bName(obj):d.kind==='d'?dryName(obj):tName(obj))+(d.kind==='t'&&obj.target?' 并连接':''));
+    undo.push(d.before);undo=undo.slice(-80);redo=[];note('移动 '+(d.kind==='v'?vName(obj):d.kind==='b'?bName(obj):d.kind==='d'?dryName(obj):d.kind==='h'?HEAT_NAMES[obj.kind]:tName(obj))+(d.kind==='t'&&obj.target?' 并连接':''));
     save();refresh(true);
+  }else if(d.kind==='h'){
+    const a=heatBy(d.id);if(a)selectHeat(a);
   }else if(d.kind==='d'){
     const item=dryBy(d.id),g=item&&dryGeo(item);
     if(item?.kind==='jar'&&Math.abs(q.x-g.x)<34*g.s&&q.y<g.y-80*g.s)toggleDryCap(item);
@@ -1017,7 +1056,7 @@ function vContext(v){
     field('浓度 / mol·L⁻¹','m','number',`min="0" max=".5" step=".005" ${r.id==='water'?'disabled':''}`)+
     field('体积 / mL','ml','number',`min=".01" max="${Math.max(0,capacity(v)-volume(v))}" step=".5"`)+action('add-dose','倾倒加入',b||!!connected,true))+
     (connected?`<p class="procedure">瓶口已连接 ${esc(T_NAMES[connected.kind])}。请通过该仪器操作或先断开。</p>`:'')+
-    actions(action('stir','搅拌',b||!volume(v)||!!connected)+action('transfer','转移液体',b||!volume(v)||v.gas||!!connected||state.vessels.length<2)+action('choose-tool','添加器材',b)+action('remove-v','移除容器',b||state.vessels.length<2));
+    actions(action('stir','搅拌',b||!volume(v)||!!connected)+action('transfer','转移液体',b||!volume(v)||v.gas||!!connected||state.vessels.length<2)+action('choose-tool','添加器材',b)+action('heat-open','热学操作',b||!heatEligible(v))+action('remove-v','移除容器',b||state.vessels.length<2));
 }
 function toolContext(t){
   const v=vBy(t.target),b=busy(),supported=preparationAllowed(t,hasStand(v)),step=currentStep(t);
@@ -1056,7 +1095,7 @@ let contextHTML='';
 function renderContext(force=false){
   repairSelection();const v=selectedV(),t=selectedT();ensureDraft(v,t);
   const b=selectedB();
-  const next=selectedDry()?dryContext(selectedDry()):b?stockContext(b):t?toolContext(t):vContext(v);
+  const next=selectedHeat()?heatContext(selectedHeat()):selectedDry()?dryContext(selectedDry()):b?stockContext(b):t?toolContext(t):vContext(v);
   if(next===contextHTML&&!force)return;
   // Preserve keyboard focus and draft values across solver replies; no per-frame DOM changes.
   const a=document.activeElement,fieldKey=a?.closest('#context')?a.dataset.field:null;
@@ -1086,7 +1125,8 @@ ctxEl.addEventListener('change',e=>{
 ctxEl.addEventListener('click',e=>{
   const btn=e.target.closest('[data-action]');if(!btn||btn.disabled)return;
   const a=btn.dataset.action,t=selectedT(),v=selectedV();
-  if(a.startsWith('dry-')){dryAct(a.slice(4));}
+  if(a.startsWith('heat-')){heatAct(a.slice(5));}
+  else if(a.startsWith('dry-')){dryAct(a.slice(4));}
   else if(a==='stock-cap'){const b=selectedB();if(b)toggleCap(b);}
   else if(a==='stock-pour'){const b=selectedB();if(b)openQuick(byReagent[b.reagent],v,b);}
   else if(a==='stock-remove'){const b=selectedB();if(b&&ensureFree())confirmBox('移除工作液瓶','剩余液体单独记为废液，不倒回原试剂瓶。',()=>commit(()=>{stashWaste(bName(b),b.reagent,b.left,b.m);state.bottles=state.bottles.filter(q=>q!==b);selection={kind:'v',id:state.selected};mode='add';},'移除 '+bName(b)));}
@@ -1133,7 +1173,7 @@ function renderLibrary(force){
   }else if(lib==='powders'){
     content.innerHTML='<div class="lib-grid">'+POWDERS.map(p=>`<button class="lib-item" data-powder="${p.id}">${dryIcon('jar',p)}<b>${p.label}</b><small>${p.name}</small></button>`).join('')+'</div><p class="dry-note">点击或拖出广口瓶。使用药匙与称量皿取样；仅支持指定稀溶液范围。</p>';
   }else if(lib==='tools'){
-    content.innerHTML='<div class="lib-grid">'+[...Object.keys(V_NAMES).map(k=>[k,V_NAMES[k],'v']),...['dropper','burette','stand','funnel'].map(k=>[k,T_NAMES[k],'t'])].map(([k,n,type])=>`<button class="lib-item" data-tool-kind="${k}" data-object="${type}">${iconFor(k)}<b>${n}</b></button>`).join('')+'</div><div class="dry-subtitle">称量与搅拌</div><div class="lib-grid">'+['spoon','dish','balance','rod'].map(k=>`<button class="lib-item" data-dry-kind="${k}">${dryIcon(k)}<b>${DRY_NAMES[k]}</b></button>`).join('')+'</div><p class="muted" style="margin-top:9px">点击或拖入台面。滴定管与漏斗需要固定。</p>';
+    content.innerHTML='<div class="lib-grid">'+[...Object.keys(V_NAMES).map(k=>[k,V_NAMES[k],'v']),...['dropper','burette','stand','funnel'].map(k=>[k,T_NAMES[k],'t'])].map(([k,n,type])=>`<button class="lib-item" data-tool-kind="${k}" data-object="${type}">${iconFor(k)}<b>${n}</b></button>`).join('')+'</div><div class="dry-subtitle">称量与搅拌</div><div class="lib-grid">'+['spoon','dish','balance','rod'].map(k=>`<button class="lib-item" data-dry-kind="${k}">${dryIcon(k)}<b>${DRY_NAMES[k]}</b></button>`).join('')+'</div><div class="dry-subtitle">加热与测温</div><div class="lib-grid">'+Object.keys(HEAT_NAMES).map(k=>`<button class="lib-item" data-heat-kind="${k}">${heatIcon(k)}<b>${HEAT_NAMES[k]}</b></button>`).join('')+'</div><p class="muted" style="margin-top:9px">点击或拖入台面。滴定管与漏斗需要固定。</p>';
   }else content.innerHTML=presets.map(p=>`<button class="preset-item" data-preset="${p.id}"><b>${esc(p.title)}</b><small>${esc(p.subtitle)}</small></button>`).join('');
 }
 function renderReagentGrid(){
@@ -1144,7 +1184,8 @@ let suppressClick=false;
 $('library-content').addEventListener('click',e=>{
   if(suppressClick){suppressClick=false;return;}
   const r=e.target.closest('[data-reagent]'),t=e.target.closest('[data-tool-kind]'),p=e.target.closest('[data-preset]');
-  const pw=e.target.closest('[data-powder]'),dt=e.target.closest('[data-dry-kind]');
+  const pw=e.target.closest('[data-powder]'),dt=e.target.closest('[data-dry-kind]'),ht=e.target.closest('[data-heat-kind]');
+  if(ht){addHeat(ht.dataset.heatKind,selectedV());return;}
   if(pw){addDry('jar',pw.dataset.powder);return;}
   if(dt){addDry(dt.dataset.dryKind);return;}
   if(r&&!hand){const rr=byReagent[r.dataset.reagent];selectR(rr);openQuick(rr,selectedV());}
@@ -1153,7 +1194,7 @@ $('library-content').addEventListener('click',e=>{
 });
 
 $('library-content').addEventListener('pointerdown',e=>{
-  const el=e.target.closest('[data-reagent],[data-tool-kind],[data-powder],[data-dry-kind]');if(!el||e.button!==0||e.pointerType==='touch'||hand)return;
+  const el=e.target.closest('[data-reagent],[data-tool-kind],[data-powder],[data-dry-kind],[data-heat-kind]');if(!el||e.button!==0||e.pointerType==='touch'||hand)return;
   libDrag={el,ptr:e.pointerId,sx:e.clientX,sy:e.clientY,moved:false};
   el.setPointerCapture?.(e.pointerId);
 });
@@ -1177,7 +1218,8 @@ window.addEventListener('pointerup',e=>{
   if(moved){suppressClick=true;setTimeout(()=>suppressClick=false,300);
     if(inside){
       const p={x:clamp(q.x/view.w),y:clamp(q.y/view.h)};
-      if(d.el.dataset.powder)addDry('jar',d.el.dataset.powder,p);
+      if(d.el.dataset.heatKind)addHeat(d.el.dataset.heatKind,tar,p);
+      else if(d.el.dataset.powder)addDry('jar',d.el.dataset.powder,p);
       else if(d.el.dataset.dryKind)addDry(d.el.dataset.dryKind,null,p);
       else if(d.el.dataset.reagent){const r=byReagent[d.el.dataset.reagent];if(tar){selectR(r,tar);openQuick(r,tar);}else addStock(r,p);}
       else{const k=d.el.dataset.toolKind;if(d.el.dataset.object==='v')addVessel(k,p);else addTool(k,tar,p);}
@@ -1186,7 +1228,7 @@ window.addEventListener('pointerup',e=>{
 });
 window.addEventListener('pointercancel',()=>{libDrag=null;hover=null;$('drag-label').hidden=true;$('drag-ghost').hidden=true;schedulePaint();});
 document.querySelector('.library-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-lib]');if(b){lib=b.dataset.lib;renderLibrary(true);}});
-$('object-list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;if(b.dataset.kind==='v')selectV(vBy(b.dataset.id));else if(b.dataset.kind==='b')selectB(bBy(b.dataset.id));else if(b.dataset.kind==='d')selectDry(dryBy(b.dataset.id));else selectT(tBy(b.dataset.id));});
+$('object-list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;if(b.dataset.kind==='v')selectV(vBy(b.dataset.id));else if(b.dataset.kind==='b')selectB(bBy(b.dataset.id));else if(b.dataset.kind==='d')selectDry(dryBy(b.dataset.id));else if(b.dataset.kind==='h')selectHeat(heatBy(b.dataset.id));else selectT(tBy(b.dataset.id));});
 function metric(name,value,compact=false){return `<div class="metric"><small>${name}</small><strong ${compact?'class="compact"':''}>${value}</strong></div>`;}
 function row(a,b){return `<div class="data-row"><span>${a}</span><span>${b}</span></div>`;}
 function chart(v){
@@ -1198,9 +1240,9 @@ function chart(v){
 function inspector(){
   const v=selectedV(),r=entry(v);
   $('inspector-title').textContent=vName(v);
-  $('metrics').innerHTML=metric('pH',fmt(r?.pH))+metric('体积 / mL',fmt(volume(v),1))+metric('固相种数',r?.status==='ok'?r.solid.length:'—')+metric('离子强度 / M',sci(r?.ionicStrength),true)+(v.gas?metric('CO₂(g) / mmol',r?.status==='ok'?fmt((r.gas?.[0]?.mol||0)*1000,4):'—',true)+metric('虚拟分压 / bar',fmt(r?.gas?.[0]?.partialPressure,4),true):'');
+  $('metrics').innerHTML=metric('pH',fmt(r?.pH))+(state.heat.items.length||thermalLock()?metric('温度 / ℃',fmt(tempFor(v),1)):'')+metric('体积 / mL',fmt(volume(v),1))+metric('固相种数',r?.status==='ok'?r.solid.length:'—')+metric('离子强度 / M',sci(r?.ionicStrength),true)+(v.gas?metric('CO₂(g) / mmol',r?.status==='ok'?fmt((r.gas?.[0]?.mol||0)*1000,4):'—',true)+metric('虚拟分压 / bar',fmt(r?.gas?.[0]?.partialPressure,4),true):'');
   const st=!r?'求解中':r.status==='failed'?'计算失败':r.status==='empty'?'等待添加':'平衡已求解';
-  $('status').textContent=(busy()?'◌ ':'● ')+(hand?'手持倾倒中':sequence?'连续滴加中':motion?'动画播放中':st);
+  $('status').textContent=(busy()?'◌ ':'● ')+(heatRun?(heatRun.power?'正在加热':'正在冷却'):thermalHot()?'热态 · 操作锁定':hand?'手持倾倒中':sequence?'连续滴加中':motion?'动画播放中':st);
   $('status').className='ready '+(busy()?'busy':r?.status==='failed'?'error':'');
   let obs='尚未添加药品。';
   if(!r)obs='正在计算当前体系。';
@@ -1208,6 +1250,7 @@ function inspector(){
   else if(r.status==='ok'){
     obs=(r.solid.length?'预测固相：'+r.solid.map(s=>s.label).join('、')+'。':'已建模相中未预测稳定固相。')+(v.gas&&r.gas?.[0]?.mol>1e-8?' 存在计算气相 CO₂。':'');
   }
+  if(r?.thermal)obs='纯水仍为中性；H⁺ 与 OH⁻ 浓度相等。pH 随温度改变。';
   if(hand)obs='正在转移工作液，右侧平衡数据为本次操作前的状态；松手后重新求解。';
   $('observation').innerHTML='<b>实验现象</b>'+esc(obs);
   if(tab==='log')$('analysis').innerHTML=state.log.length?state.log.slice().reverse().map((l,i)=>row(esc(l),String(state.log.length-i).padStart(2,'0'))).join(''):'<p class="muted">尚无记录。</p>';
@@ -1215,7 +1258,7 @@ function inspector(){
   else if(tab==='species')$('analysis').innerHTML=row('<small>物种</small>','<small>mol/L</small>')+r.aqueous.filter(q=>q.c>1e-12).map(q=>row(esc(q.label),sci(q.c))).join('');
   else $('analysis').innerHTML='<p class="muted">平衡固相 / mol</p>'+(r.solid.length?r.solid.map(q=>row(esc(q.label),sci(q.mol))).join(''):'<p class="muted">无稳定候选固相</p>')+(v.gas?(r.gas||[]).map(q=>row(esc(q.label),sci(q.mol))).join(''):'')+'<p class="muted">饱和指数 SI = log₁₀(Q/K)</p>'+r.saturation.map(q=>row(esc(q.label),fmt(q.si,3))).join('');
   const lines=r?.warnings||['当前为有限物种平衡模型。'];
-  $('warnings').innerHTML=(r?.status==='ok'?`<p>质量作用定律、分析组分及电荷守恒，固相互补约束；pH=${v.activity==='davies'?'−log₁₀ a(H⁺)':'−log₁₀ c(H⁺)'}。残差 ${sci(r.residual)}；电荷残差 ${sci(r.charge)} mol/L。</p>`:'')+lines.map(x=>'<p>· '+esc(x)+'</p>').join('');
+  $('warnings').innerHTML=(r?.thermal?`<p>纯水 pH = pKw(T)/2；当前 pKw = ${fmt(waterPKw(tempFor(v)),3)}。</p>`:r?.status==='ok'?`<p>质量作用定律、分析组分及电荷守恒，固相互补约束；pH=${v.activity==='davies'?'−log₁₀ a(H⁺)':'−log₁₀ c(H⁺)'}。残差 ${sci(r.residual)}；电荷残差 ${sci(r.charge)} mol/L。</p>`:'')+lines.map(x=>'<p>· '+esc(x)+'</p>').join('');
   $('waste').innerHTML=`<p>单独废物批次：${state.waste.length}；不自动混合。</p>`+state.waste.slice(-12).reverse().map(w=>row(esc(w.label),Number.isInteger(w.massMg)&&w.massMg>=0?grams(w.massMg):w.ml===0?'固体批次':fmt(w.ml,2)+' mL')).join('')+`<p>累计虚拟排出 CO₂：${fmt(state.vented*1000,4)} mmol。</p>`;
   chart(v);
 }
@@ -1224,16 +1267,16 @@ function refresh(force=false){
   repairSelection();
   $('lab-title').textContent=state.title;$('lab-hint').textContent=state.caption;
   $('undo').disabled=!undo.length||!!hand;$('redo').disabled=!redo.length||!!hand;
-  $('stop').disabled=!sequence&&!hand;$('stop').textContent=hand?'■ 停止倾倒':sequence?`■ 停止 · ${sequence.remaining} 步`:'■ 停止';
-  $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)})),...state.dry.map(d=>({kind:'d',id:d.id,name:dryName(d)}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
-  $('guided').disabled=busy();$('dry-guide').disabled=busy();$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
-  renderContext(force);inspector();
+  $('stop').disabled=!sequence&&!hand&&!heatRun;$('stop').textContent=heatRun?'■ 停止热学操作':hand?'■ 停止倾倒':sequence?`■ 停止 · ${sequence.remaining} 步`:'■ 停止';
+  $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)})),...state.dry.map(d=>({kind:'d',id:d.id,name:dryName(d)})),...state.heat.items.map(a=>({kind:'h',id:a.id,name:HEAT_NAMES[a.kind]}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
+  $('guided').disabled=busy();$('dry-guide').disabled=busy();$('heat-guide').disabled=busy();$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
+  renderContext(force);inspector();refreshHeat();
   const v=selectedV();$('activity').value=v.activity;$('gas-mode').value=v.gas?'yes':'no';$('motion-speed').value=String(motionSpeed);
   $('activity').disabled=busy();$('gas-mode').disabled=busy();$('gas-vent').disabled=busy()||!v.gas||!isSolved(v);
   $('clear-vessel').disabled=busy()||!volume(v);
 }
 $('undo').onclick=()=>restore('undo');$('redo').onclick=()=>restore('redo');
-$('stop').onclick=()=>{if(hand)finishHand();else stopSequence();};
+$('stop').onclick=()=>{if(heatRun)finishHeat('已手动停止');else if(hand)finishHand();else stopSequence();};
 $('guided').onclick=()=>loadPreset(presets.find(p=>p.id==='acid'),true);
 $('fit-bench').onclick=()=>{
   if(!ensureFree())return;
@@ -1249,9 +1292,9 @@ $('menu-btn').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('menu-btn').setA
 function closeMenu(){$('menu').hidden=true;$('menu-btn').setAttribute('aria-expanded','false');}
 $('safety').onclick=()=>{closeMenu();$('safety-dialog').showModal();};
 $('reset').onclick=()=>{closeMenu();confirmBox('新建实验','当前实验可通过撤销恢复。建议先导出重要记录。',()=>resetState(fresh(),'新建实验'));};
-$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5.1',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{closeMenu();$('file').click();};
-$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
+$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5','openchemlab/0.5.1'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
 function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
 function addStock(r,pos=null){
   if(!ensureFree())return;
@@ -1600,6 +1643,219 @@ ctxEl.addEventListener('change',e=>{
  if(e.target.id==='dry-vessel'){dryDraft.v=e.target.value;renderContext(true);}
 });
 $('dry-guide').onclick=dryGuide;
+
+
+function heatIcon(kind){
+ const p=kind==='heater'?'<rect x="3" y="17" width="28" height="14" rx="3" fill="#496d64"/><ellipse cx="17" cy="16" rx="13" ry="6" fill="#9ab4a7" stroke="#6b9385"/><ellipse cx="17" cy="16" rx="9" ry="4" fill="#cbd8cb"/><circle cx="26" cy="25" r="3" fill="#e5a35d"/>':'<rect x="14" y="2" width="17" height="13" rx="3" fill="#507c6f"/><rect x="17" y="5" width="11" height="6" rx="1" fill="#d0e5cd"/><path d="M20 15V20H10V30" stroke="#7f9e96" stroke-width="2.5" fill="none"/><circle cx="10" cy="30" r="2.5" fill="#b7cebf"/>';
+ return `<svg viewBox="0 0 34 34" aria-hidden="true">${p}</svg>`;
+}
+function heatGeo(a){
+ const {w,h,s}=view,v=vBy(a.target),g=v&&vGeom(v);
+ if(a.kind==='heater'){
+   if(g)return {x:g.x,y:g.y+46*s,s,w:166*s,h:46*s,g,v};
+   return {x:clamp(a.x*w,83*s+6,w-83*s-6),y:clamp(a.y*h,60*s,h-48),s,w:166*s,h:46*s};
+ }
+ if(g){
+   const side=g.x+136*s<w?1:-1,dx=side*106*s;
+   const heater=heatKind('heater')?.target===v.id;
+   return {x:g.x+dx,y:g.y+(heater?46*s:0),s,w:50*s,h:g.shape.height*s+60*s,g,v,side};
+ }
+ return {x:clamp(a.x*w,37*s+6,w-37*s-6),y:clamp(a.y*h,145*s+8,h-48),s,w:66*s,h:145*s};
+}
+function heatBox(a,g){
+ if(a.kind==='probe'&&g.g)return {kind:'h',id:a.id,x:g.x-27*g.s,y:g.g.mouthY-56*g.s,w:54*g.s,h:64*g.s,geo:g};
+ return {kind:'h',id:a.id,x:g.x-g.w/2-5,y:g.y-g.h-5,w:g.w+10,h:g.h+15,geo:g};
+}
+function paintHeat(a,g,now){
+ const c=ctx,{x,y,s}=g,v=g.v,selected=selection.kind==='h'&&selection.id===a.id,hot=v&&tempFor(v)>25.05,on=!!(v&&heatRun?.v===v.id&&heatRun.power>0);
+ c.save();c.translate(x,y);c.scale(s,s);
+ if(a.kind==='heater'){
+   if(selected){rr(c,-88,-51,176,60,8);c.strokeStyle='#549e89';c.lineWidth=1.1;c.setLineDash([4,4]);c.stroke();c.setLineDash([]);}
+   c.fillStyle='#365e5125';c.beginPath();c.ellipse(0,5,81,5,0,0,Math.PI*2);c.fill();
+   rr(c,-83,-34,166,34,7);let metal=c.createLinearGradient(0,-34,0,0);metal.addColorStop(0,'#5c8276');metal.addColorStop(1,'#31584f');c.fillStyle=metal;c.fill();c.strokeStyle='#365d52';c.lineWidth=1.2;c.stroke();
+   polygon(c,[[-83,-33],[-68,-49],[68,-49],[83,-33]]);c.fillStyle='#a7c0b2';c.fill();c.strokeStyle='#739a88';c.stroke();
+   rr(c,-64,-49,128,9,4);c.fillStyle=hot?'#c7b5a0':'#d6e0d5';c.fill();c.strokeStyle='#8fa99a';c.stroke();
+   line(c,[[-58,-46],[58,-46]],'#f0f5e9',1.1);
+   rr(c,-68,-25,84,17,3);c.fillStyle='#d5e6d3';c.fill();text(c,on?heatRun.power+' W':'OFF',-26,-16,11,'#315a49','center','700');
+   c.beginPath();c.arc(54,-17,12,0,Math.PI*2);c.fillStyle='#234b42';c.fill();c.strokeStyle='#94b3a4';c.stroke();
+   const ang=on?-.95+heatRun.power/THERMAL.maxPower*2.1:-2.35;
+   line(c,[[54,-17],[54+Math.cos(ang)*9,-17+Math.sin(ang)*9]],'#f2efdb',1.5);
+   c.beginPath();c.arc(29,-17,3.2,0,Math.PI*2);c.fillStyle=on?'#ffbc66':hot?'#d99551':'#89a49a';c.fill();
+   text(c,'HEAT',30,-5,6.8,'#d6e6da');c.restore();
+   if(!g.v)text(c,'电加热台',x,y+14*s,10*s,'#315e50');
+   return;
+ }
+ if(g.g){
+   const vg=g.g,side=g.side,baseY=y,top=(vg.mouthY-baseY)/s-37,probeX=-side*83;
+   // Independent stable support and clamp. Probe tip is immersed but clear of glass bottom.
+   rr(c,-20,-5,40,7,2);c.fillStyle='#708d80';c.fill();
+   line(c,[[0,-5],[0,top-8]],'#8aa69a',5);line(c,[[0,top-8],[probeX,top-8]],'#7c9f91',4);
+   line(c,[[1,-5],[1,top-8]],'#d9e6dc',1.1);
+   rr(c,-26,top-16,52,35,5);c.fillStyle='#49766a';c.fill();c.strokeStyle='#365f53';c.lineWidth=1.2;c.stroke();
+   rr(c,-21,top-11,42,19,3);c.fillStyle='#d6ebcf';c.fill();c.strokeStyle='#345e51';c.stroke();
+   text(c,volume(v)?fmt(heatV()?.id===v.id?heatReadoutTemp:tempFor(v),1)+'°':'—',0,top-1,12,'#285444','center','700');text(c,'TEMP',0,top+13,7,'#e1eee0');
+   const poly=vg.shape.poly.map(([u,b])=>[vg.x+u*s,vg.y+b*s]);
+   const level=volume(v)>0?liquidHeight(poly,clamp(volume(v)/capacity(v))*.93):vg.y;
+   const tip=volume(v)>0?(level+(vg.y-level)*.58-y)/s:(vg.y-y)/s-8;
+   line(c,[[probeX,top-8],[probeX,Math.min(-3,tip)]],'#597f77',3.6);
+   line(c,[[probeX-1,top-7],[probeX-1,Math.min(-4,tip)-1]],'#e4f3e8',1.2);
+   rr(c,probeX-2,Math.min(-7,tip)-8,4,8,2);c.fillStyle='#6b998f';c.fill();
+   if(selected){rr(c,-29,top-20,58,43,7);c.strokeStyle='#4ca58e';c.setLineDash([4,4]);c.lineWidth=1.3;c.stroke();c.setLineDash([]);}
+ }else{
+   rr(c,-19,-5,38,7,2);c.fillStyle='#78998b';c.fill();line(c,[[20,-4],[20,-151]],'#84a598',4);line(c,[[20,-150],[0,-150]],'#84a598',3);
+   rr(c,-24,-145,48,34,6);c.fillStyle='#49766a';c.fill();c.strokeStyle='#365f53';c.stroke();
+   rr(c,-19,-139,38,20,3);c.fillStyle='#d6ebcf';c.fill();text(c,'—',0,-129,15,'#285444');
+   line(c,[[0,-111],[0,-8]],'#6e9a8c',4);line(c,[[-1,-108],[-1,-10]],'#d4e9de',1.2);rr(c,-3,-13,6,11,2);c.fillStyle='#547f70';c.fill();
+   if(selected){rr(c,-30,-151,60,159,7);c.strokeStyle='#4ca58e';c.setLineDash([4,4]);c.stroke();c.setLineDash([]);}
+ }
+ c.restore();
+ if(!g.g)text(c,'数字温度计',x,y+14*s,10*s,'#315e50');
+}
+function paintHeatEffects(now){
+ const r=state.heat.record;if(!r||r.temp<=30||!motionSpeed)return;
+ const v=vBy(r.v);if(!v)return;const g=vGeom(v),s=g.s,alpha=Math.min(.30,(r.temp-30)/120);
+ // A faint heat-shimmer icon outside the beaker, not boiling bubbles or steam.
+ ctx.save();ctx.globalAlpha=alpha;
+ for(let i=0;i<3;i++){
+   const x=g.x+g.half+(12+i*10)*s,y=g.y-(13+i*3)*s,p=heatRun?now/620:0;
+   ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(x-4*s,y-9*s,x+4*s+Math.sin(p+i)*2*s,y-15*s,x,y-23*s);
+   ctx.strokeStyle='#b17d45';ctx.lineWidth=1.5*s;ctx.stroke();
+ }
+ ctx.restore();
+}
+function heatChoice(){
+ const chosenId=$('heat-vessel').value;
+ return vBy(chosenId)||heatV()||selectedV();
+}
+function selectHeat(a){
+ if(!a||hand)return;
+ closeQuick();selection={kind:'h',id:a.id};mode='heat';if(a.target){state.selected=a.target;$('heat-vessel').value=a.target;}heatOpen=true;
+ refresh(true);schedulePaint();
+}
+function addHeat(kind,v=null,pos=null){
+ if(!ensureFree()||!Object.hasOwn(HEAT_NAMES,kind))return;
+ const exists=heatKind(kind);if(exists){if(v&&heatEligible(v))attachHeat(exists,v);else selectHeat(exists);return;}
+ const a={kind,id:id(),target:v&&heatEligible(v)?v.id:null,x:pos?.x??(kind==='heater'?.28:.72),y:pos?.y??.82};
+ closeQuick();commit(()=>{state.heat.items.push(a);selection={kind:'h',id:a.id};if(a.target)state.selected=a.target;heatOpen=true;mode='heat';},'添加 '+HEAT_NAMES[kind]);
+}
+function attachHeat(a,v){
+ if(!ensureFree())return;
+ if(!a||!heatEligible(v)){toast('热学器材仅连接无其他装置的 25–200 mL 纯水烧杯。');return;}
+ commit(()=>{a.target=v.id;selection={kind:'h',id:a.id};state.selected=v.id;heatOpen=true;},`${HEAT_NAMES[a.kind]} 连接 ${vName(v)}`);
+}
+function heatContext(a){
+ return heading(HEAT_NAMES[a.kind],a.target?'已连接 '+vName(vBy(a.target)):'未连接烧杯')+
+ '<p class="procedure">本版为纯水温度实验。选择热学面板组装装置；达到目标自动断电。</p>'+actions(action('heat-open','打开热学面板',false,true));
+}
+function heatAct(a){
+ if(a==='open'){closeQuick();heatOpen=true;refreshHeat();schedulePaint();}
+}
+function heatGuide(){
+ if(!ensureFree())return;
+ const next=fresh(),v=next.vessels[0];v.doses=[{id:'water',ml:100,m:0}];
+ v.x=.47;v.y=.89;next.title='纯水加热与冷却';next.caption='连接加热台与温度计 · 改变功率 · 记录温度、能量与中性 pH';
+ next.heat.items=['heater','probe'].map((kind,i)=>({kind,id:id(),target:v.id,x:i?.72:.28,y:.82}));
+ resetState(next,'载入：开放烧杯纯水加热（100 mL）');
+ selectHeat(heatKind('heater'));
+}
+function bindHeat(){
+ if(!ensureFree())return;
+ const v=heatChoice();
+ if(!heatEligible(v)){toast('仅支持无其他连接器材的 25–200 mL 纯水烧杯。');return;}
+ closeQuick();commit(()=>{
+  for(const kind of ['heater','probe']){
+   let a=heatKind(kind);if(!a){a={kind,id:id(),target:null,x:kind==='heater'?.28:.72,y:.82};state.heat.items.push(a);}
+   a.target=v.id;
+  }
+  selection={kind:'h',id:heatKind('heater').id};state.selected=v.id;heatOpen=true;mode='heat';
+ },'组装电加热台与温度计 → '+vName(v));
+}
+function detachHeat(){
+ if(!ensureFree())return;
+ commit(()=>{for(const a of state.heat.items)a.target=null;selection={kind:'v',id:state.selected};heatOpen=true;},'解除加热及测温连接');
+}
+function setHeatPanel(show){
+ $('heat-panel').hidden=!show;document.body.classList.toggle('heat-active',show);
+}
+function heatGraph(r){
+ if(!r){$('heat-chart').innerHTML='<p class="muted">开始操作后记录温度曲线。</p>';$('heat-ledger').innerHTML='';return;}
+ const end=Math.max(1,r.time),x=t=>37+t/end*345,y=T=>117-(T-25)/50*95;
+ const p=r.points.concat([{t:r.time,T:r.temp}]);
+ $('heat-chart').innerHTML=`<svg viewBox="0 0 400 145" aria-label="Temperature versus simulated time">${[25,50,75].map(t=>`<path d="M37 ${y(t)}H382" stroke="#deebe2"/><text x="31" y="${y(t)+3}" fill="#638377" font-size="10" text-anchor="end">${t}</text>`).join('')}<text x="37" y="11" font-size="10" fill="#638377">Temperature (°C)</text><polyline fill="none" stroke="#268674" stroke-width="2" stroke-linejoin="round" points="${p.map(q=>`${x(q.t)},${y(q.T)}`).join(' ')}"/><circle cx="${x(r.time)}" cy="${y(r.temp)}" r="3" fill="#268674"/><text x="37" y="135" font-size="10" fill="#638377">0 s</text><text x="382" y="135" font-size="10" fill="#638377" text-anchor="end">${fmt(r.time,0)} s</text></svg>`;
+ const net=r.C*(r.temp-25);
+ $('heat-ledger').innerHTML=row('累计输入热量',fmt(r.input/1000,3)+' kJ')+row('向环境散热',fmt(r.loss/1000,3)+' kJ')+row('水与烧杯净储热',fmt(net/1000,3)+' kJ')+row('收支残差',sci(r.input-r.loss-net)+' J')+row('总热容',fmt(r.C,1)+' J/K');
+}
+function refreshHeat(){
+ const show=heatOpen||thermalLock();
+ setHeatPanel(show);if(!show)return;
+ const sel=$('heat-vessel'),old=sel.value,heater=heatKind('heater'),probe=heatKind('probe'),v0=heatV();
+ const targetId=thermalHot()?state.heat.record.v:(vBy(old)?old:heater?.target||selectedV()?.id);
+ const opts=state.vessels.map(v=>opt(v.id,vName(v)+(heatEligible(v)?' · 纯水':' · 不适用'),targetId)).join('');
+ if(sel.dataset.opts!==opts){sel.innerHTML=opts;sel.dataset.opts=opts;}
+ if(!vBy(sel.value)&&state.vessels.length)sel.value=state.vessels[0].id;
+ const v=heatV(),r=state.heat.record?.v===v?.id?state.heat.record:null;
+ const selected=heatChoice(),configured=!!(v&&probe?.target===v.id&&heatEligible(v)&&ready(v)&&entry(v)?.status==='ok');
+ const usable=!normalBusy()&&!heatRun;
+ $('heat-target').textContent=v?`${vName(v)} · ${fmt(volume(v),1)} mL`:'先选择合适的纯水烧杯';
+ $('heat-links').textContent='电加热台：'+(heater?.target?vName(vBy(heater.target)):'未连接')+'　温度计：'+(probe?.target?vName(vBy(probe.target)):'未连接');
+ heatReadoutTemp=r?.temp??25;$('heat-temp').textContent=fmt(heatReadoutTemp,1)+' ℃';$('heat-time').textContent=fmt(r?.time??0,0)+' s';$('heat-energy').textContent=fmt((r?r.C*(r.temp-25):0)/1000,2)+' kJ';
+ $('heat-hide').disabled=thermalLock();sel.disabled=thermalLock();
+ $('heat-bind').disabled=busy()||!heatEligible(selected)||!!(configured&&selected.id===v.id);
+ $('heat-detach').disabled=busy()||!state.heat.items.some(a=>a.target);
+ $('heat-remove').disabled=busy()||!state.heat.items.length;
+ $('heat-power').disabled=!!heatRun;$('heat-goal').disabled=!!heatRun;
+ $('heat-start').disabled=!usable||!configured||Number($('heat-goal').value)<=(r?.temp??25)+1e-7;
+ $('heat-cool').disabled=!usable||!thermalHot()||!configured;
+ $('heat-pause').disabled=!heatRun;
+ $('heat-message').textContent=heatRun?(heatRun.power?'正在加热；达到目标自动断电。':'自然冷却模型运行中。')+' 模拟速度 '+$('heat-speed').value+'×。':thermalHot()?'电源已断开；温度停在当前模拟时刻。继续加热或自然冷却至室温后，恢复其他物料操作。':configured?'装置准备完成。加热仅限纯水，25–75 ℃；不模拟沸腾。':'请选择装有 25–200 mL 纯水的开放烧杯，且没有其他连接装置，然后组装。';
+ if($('heat-details').open)heatGraph(r);
+}
+function appendHeatPoint(r,force=false){
+ const last=r.points.at(-1);
+ if(force||r.time-last.t>=2){if(r.time>last.t+1e-9)r.points.push({t:r.time,T:r.temp});else last.T=r.temp;
+  if(r.points.length>500)r.points=[r.points[0],...r.points.slice(1,-1).filter((_,i)=>i%2===1),r.points.at(-1)];
+ }
+}
+function startHeat(cool=false){
+ if(heatRun||normalBusy()||drag||libDrag)return;
+ const v=heatV(),probe=heatKind('probe');
+ if(!heatEligible(v)||probe?.target!==v.id||!ready(v)||entry(v)?.status!=='ok'){toast('先组装符合模型范围的纯水加热装置。');return;}
+ const old=state.heat.record,r=old?.v===v.id&&Math.abs(old.ml-volume(v))<1e-7?old:newHeatRecord(v.id,volume(v));
+ const power=cool?0:Number($('heat-power').value),target=cool?25:Number($('heat-goal').value);
+ if(cool?r.temp<=25:target<=r.temp||!Number.isFinite(power)||power<=0||power>THERMAL.maxPower||target>75){toast('检查当前温度与目标设置。');return;}
+ closeQuick();undo.push(copy(state));undo=undo.slice(-80);redo=[];
+ state.heat.record=r;heatRun={v:v.id,power,target,last:performance.now()};
+ heatOpen=true;state.selected=v.id;selection={kind:'h',id:heatKind('heater').id};
+ note(cool?'开始自然冷却':`开始加热：有效功率 ${power} W，目标 ${target} ℃`);
+ save();refresh(true);schedulePaint();
+}
+function tickHeat(now){
+ const run=heatRun;if(!run)return;
+ const r=state.heat.record,dt=Math.max(0,Math.min(.12,(now-run.last)/1000));run.last=now;
+ const speed=Number($('heat-speed').value);
+ const next=advanceHeat(r,run.power,dt*speed,run.target);
+ const done=next.done;delete next.done;state.heat.record=next;
+ appendHeatPoint(next,done);
+ if(done){finishHeat(run.power?'达到目标，自动断电':'已冷却至室温');return;}
+ if(now-heatLastUI>135){heatLastUI=now;refreshHeat();inspector();}
+ if(now-heatLastSave>1100){heatLastSave=now;save();}
+}
+function finishHeat(reason){
+ if(!heatRun)return;
+ heatRun=null;const r=state.heat.record;if(r)appendHeatPoint(r,true);
+ note(reason+' · '+fmt(r?.temp,2)+' ℃');
+ $('motion-label').hidden=true;compute();save();refresh(true);schedulePaint();
+}
+$('heat-guide').onclick=heatGuide;
+$('heat-bind').onclick=bindHeat;$('heat-detach').onclick=detachHeat;
+$('heat-remove').onclick=()=>{if(!ensureFree())return;commit(()=>{state.heat={items:[],record:null};selection={kind:'v',id:state.selected};heatOpen=false;mode='add';},'移除热学器材');};
+$('heat-start').onclick=()=>startHeat(false);$('heat-cool').onclick=()=>startHeat(true);
+$('heat-pause').onclick=()=>finishHeat('已手动停止');
+$('heat-hide').onclick=()=>{if(!thermalLock()){heatOpen=false;selection={kind:'v',id:state.selected};mode='add';refresh(true);schedulePaint();}};
+$('heat-goal').onchange=refreshHeat;$('heat-vessel').onchange=()=>{state.selected=$('heat-vessel').value;refreshHeat();};
+$('heat-details').addEventListener('toggle',()=>{if($('heat-details').open)refreshHeat();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&heatRun)finishHeat('页面隐藏，暂停热学操作');});
+window.addEventListener('pagehide',()=>{if(heatRun)finishHeat('页面离开，暂停热学操作');});
 
 setupWorker();renderLibrary(true);compute();refresh(true);schedulePaint();
 if(migration){save();toast('已迁移旧版存档。');}

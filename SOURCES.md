@@ -67,3 +67,13 @@
 - Proper Use of Balances:
   https://chem.libretexts.org/Ancillary_Materials/Demos_Techniques_and_Experiments/General_Lab_Techniques/Proper_Use_of_Balances
   参考称量容器、去皮、不得直接在秤盘称药品等要求。程序的质量范围、容器质量与洁净状态均为仿真假设。
+
+
+## v0.5.1
+- NIST Chemistry WebBook, Water, liquid phase heat capacity: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Table=on&Type=JANAFL
+  室温液态水定压热容的依据，取教学近似 4.18 J/(g K)。
+- OpenStax Chemistry 2e, Appendix E: Water Properties: https://openstax.org/books/chemistry-2e/pages/e-water-properties
+  采用 25–75 ℃ 的水 pKw 近似表值并分段线性插值。中性 pH = pKw/2。
+- IAPWS R11-24: Revised Release on the Ionization Constant of H2O: https://iapws.org/technical-guidance/release/Ionization
+  用于后续完整温度和密度依赖模型的参考；本版未实现该完整公式。
+- 40 J/K 烧杯热容、1 W/K 线性散热、有效功率档位、时间倍率及冷却截止阈值均为本软件显式假设，而非上述来源的设备校准数据。
