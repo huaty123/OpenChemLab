@@ -95,6 +95,7 @@ test('carbonate total relation is tied to measured model redistribution and pres
  const report=buildStudy(a,r,{before,doses:d,feed:{id:'HCl'}});
  const q=report.processes.find(q=>q.id==='carbon-full');
  assert.ok(q?.molecular);assert.ok(q.formal);balanced(q);balanced(q.molecular);
+ assert.equal(report.processes[0].id,'carbon-full');
  assert.ok(report.processes.some(q=>q.id==='gas-change'));
  assert.ok(report.allEquilibria.some(q=>q.id==='henry'));
 });

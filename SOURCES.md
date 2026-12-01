@@ -77,3 +77,9 @@
 - IAPWS R11-24: Revised Release on the Ionization Constant of H2O: https://iapws.org/technical-guidance/release/Ionization
   用于后续完整温度和密度依赖模型的参考；本版未实现该完整公式。
 - 40 J/K 烧杯热容、1 W/K 线性散热、有效功率档位、时间倍率及冷却截止阈值均为本软件显式假设，而非上述来源的设备校准数据。
+
+## v0.5.3
+- NIST Chemistry WebBook, Carbon dioxide, Henry's Law data: https://webbook.nist.gov/cgi/cbook.cgi?ID=C124389&Mask=17
+  298.15 K 的 CO₂ 水中亨利常数取约 0.034 mol/(kg·bar)，按既有教学近似换算为 0.034 mol/(L·bar)。
+- OpenStax Chemistry 2e, 11.3 Solubility: https://openstax.org/books/chemistry-2e/pages/11-3-solubility
+  亨利定律及气体分压与溶解量的关系。双气室固定容积、忽略空气与水蒸气、取样室体积档位均为明确的虚拟模型设计，不是标准真实实验设备参数。

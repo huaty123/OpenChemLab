@@ -88,3 +88,9 @@
 .inspector #analysis{overflow-wrap:anywhere;min-width:0}.study-school #warnings{font-size:11px}
 .inspector .study-note{font-size:11px;color:#72897e;line-height:1.55}
 @media(min-width:901px){body:not(.focus-lab).study-contest .layout,body:not(.focus-lab).study-university .layout{grid-template-columns:clamp(158px,15vw,216px) minmax(0,1fr) clamp(240px,24vw,340px)}}
+
+.library-foot #gas-guide{margin-top:6px}
+.gas-readout{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
+.gas-readout>div{border:1px solid #dbe7de;background:#f1f6f0;border-radius:8px;padding:10px;min-width:0}
+.gas-readout small{display:block;font-size:10px;color:#67877c}.gas-readout strong{display:block;font-size:19px;color:#2c6c5d;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:4px}.gas-readout strong span{font-size:11px}.gas-foot{font-size:11px;line-height:1.5;color:#70877e;margin-top:8px}
+@media(max-width:600px){.gas-readout strong{font-size:15px}.gas-readout>div{padding:7px}}

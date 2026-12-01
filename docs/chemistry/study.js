@@ -154,8 +154,11 @@ export function buildStudy(doses,r,baseline=null){
  const oldNs=comparable?provenance(baseline.doses):null;
  const feed=baseline?.feed;
  out.hasStep=comparable;
- out.scope=comparable?'最近一次直接加样的前后平衡对照':'当前平衡态（没有可比较的本步加样记录）';
- const neutral=neutralText(ns,oldNs);
+ const sampling=feed?.id==='__gas_sample';
+ out.scope=comparable?(sampling?'最近一次双气室取样的前后平衡对照':'最近一次直接加样的前后平衡对照'):'当前平衡态（没有可比较的本步操作记录）';
+ if(comparable&&sampling&&feed.sampleMol>0)
+  out.processes.push(process('gas-transfer','CO₂ 气体转移 · 非化学反应','CO2(g)','CO2(g)',`源体系 → 集气室：${(feed.sampleMol*1000).toPrecision(5)} mmol；从源碳库存扣减并隔离。`,{transfer:true,formal:true,note:'连通时重新求气液平衡；隔离时两气室 CO₂ 分压一致。不是气体生成反应或反应进度。'}));
+ const neutral=sampling?null:neutralText(ns,oldNs);
  if(neutral)out.processes.push(neutral);
  else if(comparable&&feed?.id==='NaOH'&&phaseDelta(old,r,'H','aqueous')< -1e-8)
   out.processes.push(process('neutral-mixed','酸碱中和的相关净离子式','H^+ + OH^-','H2O(l)','加入碱后游离 H⁺ 的物质的量降低；同时还可能存在其他质子化、沉淀及络合平衡。',{reversible:true}));
@@ -188,7 +191,7 @@ export function buildStudy(doses,r,baseline=null){
      if(m&&!comparable)out.processes.push(formEq(q.id,'已存在的固相 · 教材表示',`${soBy[q.id].label} 当前存在；不能从单一终态确定生成顺序。`,{molecular:m,formal:true,reversible:true}));
    }
  }
- if(comparable&&changed(old,r,'CO2gas','gas')){
+ if(comparable&&!sampling&&changed(old,r,'CO2gas','gas')){
   const delta=phaseDelta(old,r,'CO2gas','gas');
   out.processes.push(process('gas-change',delta>0?'CO₂ 气相净增加':'CO₂ 气相净减少',delta>0?'CO2(aq)':'CO2(g)',delta>0?'CO2(g)':'CO2(aq)',
    `虚拟气相 ${signed(delta)}。这是气液再分配，不是实测逸出量。`,{delta,reversible:true}));
@@ -230,6 +233,11 @@ export function buildStudy(doses,r,baseline=null){
      if(dc< -1e-10&&dco2>1e-10)
        out.processes.push(process('carbon-full','碳酸根与酸的总计量关系','CO3^2- + 2 H^+','CO2(aq) + H2O(l)','游离碳酸根量减少，CO₂* 与气相 CO₂ 合计量增加；这是合并平衡的计量式，不是独立反应进度。',{reversible:true,formal:true,molecular:fullMol}));
    }
+ }
+ // Specific supported carbonate relations outrank generic proton balance.
+ if(feed?.id==='HCl'||feed?.id==='HNO3'){
+   const rank=q=>q.id==='carbon-full'?0:q.id==='carbon-first'?1:q.id==='carbon-second'?2:q.id==='gas-change'?3:q.id==='neutral-mixed'?9:4;
+   out.processes.sort((a,b)=>rank(a)-rank(b));
  }
  if(!out.processes.length&&comparable)out.warnings.push('未检出可归属的显著净固相/气相变化或已支持的教材计量关系；不等于没有微观平衡。');
  if(!ns)out.warnings.push('存在汇总库存或转移后的混合物，不能唯一还原分子方程式中的旁观离子；仅显示净离子式与平衡关系。');

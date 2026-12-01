@@ -42,10 +42,12 @@ export function logGamma(z,I){
   return -.509*z*z*(q/(1+q)-.3*I);
 }
 const KH=.034; // mol L^-1 bar^-1, approximate water density 1 kg/L at 25 C.
-const RT=.08314462618*298.15; // L bar mol^-1
-const VG=.100; // fixed virtual connected headspace (L).
+export const GAS_HEADSPACE_ML=100;
+export const GAS_RT=.08314462618*298.15; // L bar mol^-1 at 25 C
 export function solve(doses,options={}){
-  const opts={gas:options.gas===true,activity:options.activity==='davies'?'davies':'ideal'};
+  const gas=options.gas===true,gasVolumeMl=gas?(options.gasVolumeMl??GAS_HEADSPACE_ML):GAS_HEADSPACE_ML;
+  if(!Number.isFinite(gasVolumeMl)||gasVolumeMl<GAS_HEADSPACE_ML||gasVolumeMl>200)throw Error('虚拟气相体积超出模型范围');
+  const opts={gas,gasVolumeMl,activity:options.activity==='davies'?'davies':'ideal'};
   if(opts.activity==='ideal')return solveAt(doses,opts,0);
   let I=0;
   for(let k=0;k<45;k++){
@@ -59,6 +61,7 @@ export function solve(doses,options={}){
   return {status:'failed',aqueous:[],solid:[],gas:[],saturation:[],warnings:['Davies 活度外迭代未收敛，不返回预测结果。']};
 }
 function solveAt(doses,options,I){
+  const VG=options.gasVolumeMl/1000,RT=GAS_RT;
   const {volume,totals}=inventory(doses);
   if(!volume)return {status:'empty',volume:0,aqueous:[],solid:[],saturation:[],warnings:[]};
   const keys=Object.keys(components).filter(k=>totals[k]>1e-20);
@@ -178,7 +181,7 @@ function solveAt(doses,options,I){
   const saturation=phases.map(p=>({id:p.id,label:p.label,si:si(p,x.slice(0,N)),present:solid.some(s=>s.id===p.id)}));
   const ionicStrength=.5*aqueous.reduce((s,p)=>s+p.c*p.z*p.z,0);
   const charge=aqueous.reduce((s,p)=>s+p.c*p.z,0);
-  const warnings=[`25 °C、${options.activity==='davies'?'Davies 活度近似':'理想溶液'}、充分混合；仅计算已录入物种的平衡。`,options.gas?'固定 100 mL 虚拟气相（仅 CO₂），不模拟空气交换、压力安全或气泡成核。':'封闭液相：溶解 CO₂ 不逸出。','动画为平衡态过渡示意，不代表实际反应速率或机理。'];
+  const warnings=[`25 °C、${options.activity==='davies'?'Davies 活度近似':'理想溶液'}、充分混合；仅计算已录入物种的平衡。`,options.gas?`固定 ${options.gasVolumeMl} mL 虚拟气相（仅 CO₂），不模拟空气交换、总压、压力安全或气泡成核。`:'封闭液相：溶解 CO₂ 不逸出。','动画为平衡态过渡示意，不代表实际反应速率或机理。'];
   if(options.activity==='ideal'&&ionicStrength>.01)warnings.push('离子强度超过 0.01 mol/L：未修正活度，定量误差可能明显。');
   if(options.activity==='davies'&&ionicStrength>.1)warnings.push('离子强度超过 0.1 mol/L：Davies 近似误差可能较大。');
   if(keys.includes('Al'))warnings.push('铝体系采用新鲜无定形 Al(OH)₃，未计晶型老化、聚合物种及全部络合物。');
@@ -186,5 +189,5 @@ function solveAt(doses,options,I){
   if(keys.includes('Ag'))warnings.push('银体系未包含卤素络合物、光化学和全部固相。');
   if(keys.includes('Mg')&&keys.includes('C')||keys.includes('Cu')&&keys.includes('C'))warnings.push('存在未收录的金属碳酸盐，不能保证实际稳定相。');
   return {status:'ok',volume:volume*1000,pH:-x[0],aqueous,solid,gas,saturation,ionicStrength,charge,
-    residual:norm(ev.R),iterations,warnings,model:'aqueous-v0.2-'+options.activity,gasMode:options.gas,activityModel:options.activity,totals};
+    residual:norm(ev.R),iterations,warnings,model:'aqueous-v0.2-'+options.activity,gasMode:options.gas,gasVolumeMl:options.gas?options.gasVolumeMl:null,activityModel:options.activity,totals};
 }
