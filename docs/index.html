@@ -98,9 +98,66 @@
 
 #startup-message,.startup-noscript{max-width:1000px;margin:12px auto;padding:12px 16px;background:#fff9e9;border:1px solid #ddc58f;border-radius:8px;color:#72592d;font-size:13px;line-height:1.5}#lab-title{scroll-margin-top:10px}
 
+/* Beginner navigation: one live recommendation, no duplicate dose form. */
+.lesson-launch{border-top:0;border-bottom:1px solid var(--line);padding:9px 10px 11px;background:#f9fbf7}
+.launch-label{font-size:10px;font-weight:650;letter-spacing:.025em;color:#647d71;margin:0 0 7px}
+.lesson-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.lesson-grid button,.lesson-grid #dry-guide,.lesson-grid #heat-guide,.lesson-grid #gas-guide{width:100%;margin:0;font-size:11px;padding:8px 3px;white-space:nowrap}
+.work-mode{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.mode-pills{display:flex;gap:3px;background:#dce9e2;border:1px solid #d5e3dc;padding:3px;border-radius:8px}
+.mode-pills button{border:0;background:transparent;font-size:12px;padding:7px 12px;color:#5d7c70}
+.mode-pills button[aria-pressed="true"]{background:white;color:#226b5a;box-shadow:0 1px 4px #315c4820;font-weight:650}
+.new-lab{font-size:12px;background:#fff;color:#315e52;white-space:nowrap}
+.next-guide{background:#fff;border:1px solid #b9d7c9;border-left:3px solid #309384;border-radius:11px;padding:12px 14px;margin-bottom:10px}
+.next-main{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.next-text{min-width:0;flex:1}.next-stage{font-size:10px;font-weight:700;letter-spacing:.02em;color:#6c8b7c}
+.next-text h3{font-size:16px;line-height:1.4;color:#24574b;margin:3px 0}
+.next-text p{font-size:12px;line-height:1.55;color:#637f73}
+.next-main>button{flex:none;max-width:42%;font-size:12px;padding:10px 13px;white-space:normal}
+.common-reagents{display:flex;align-items:center;flex-wrap:wrap;gap:5px;border-top:1px solid #e3ebe5;margin-top:9px;padding-top:8px}
+.common-reagents span{font-size:10px;color:#74897e;margin-right:3px}.common-reagents button{font-size:11px;padding:6px 8px;background:#f5f9f3;color:#376b5b}
+.quick-receiver{margin:5px 0 8px}.quick-receiver label{font-size:11px;color:#5f8274;display:flex;align-items:center;gap:8px}.quick-receiver select{font-size:12px;padding:7px;flex:1}
+.quick-volumes{display:flex;gap:5px;margin:7px 0}.quick-volumes button{flex:1;font-size:11px;padding:5px 3px;white-space:nowrap}
+.quick-volumes button[aria-pressed="true"]{color:#236e5a;background:#e2f1e7;border-color:#8bbca5;font-weight:650}
+.guide-ui #quick-dock #quick-dose{border:1px solid #b6d6c7;border-radius:10px;margin:8px 0 0;padding:12px 14px;box-shadow:0 2px 8px #315d4010}
+.guide-ui #quick-dock .quick-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.guide-ui #quick-dock .quick-fields input{font-size:14px;padding:9px}
+.guide-ui #quick-dock #quick-confirm{font-size:14px;padding:12px}
+.guide-ui.quick-open:not(.heat-active) #context{display:none}
+.guide-ui #context .simple-vessel{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.guide-ui #context .simple-vessel button{font-size:12px;flex:1 0 auto}
+.guide-ui #context .simple-note{font-size:12px;line-height:1.55;color:#658177;margin:0 0 9px}
+.guide-ui #context .more-vessel{margin-top:8px;border-top:1px solid #e3ece4;padding-top:8px}
+.more-vessel summary{font-size:11px;cursor:pointer;color:#658177}
+.guide-ui #object-list button{font-size:11px;padding:7px 9px}
+.guide-ui .reaction-notice{font-size:11px}
+@media(max-width:600px){
+ .lesson-launch{padding:8px 10px}.lesson-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .lesson-grid button,.lesson-grid #dry-guide,.lesson-grid #heat-guide,.lesson-grid #gas-guide{font-size:10px;padding:8px 1px}
+ .next-guide{padding:9px 10px}.next-main{align-items:flex-start;gap:7px}
+ .next-main>button{font-size:11px;max-width:40%;padding:9px 7px;margin-top:8px}
+ .next-text h3{font-size:15px}.next-text p{font-size:11px}.common-reagents button{font-size:10px}
+ .mode-pills button{padding:7px 9px}.new-lab{font-size:11px}
+ .guide-ui #stage{height:340px}
+}
+
+@media(min-width:601px){
+ .guide-ui #stage{height:clamp(320px,calc(100dvh - 465px),430px)}
+ .guide-ui.quick-open #stage{height:clamp(295px,calc(100dvh - 625px),365px)}
+ .guide-ui.focus-lab #stage{height:clamp(320px,calc(100dvh - 465px),480px)}
+ .guide-ui.focus-lab.quick-open #stage{height:clamp(295px,calc(100dvh - 625px),365px)}
+}
+#mobile-lesson-slot:empty{display:none}
+#mobile-lesson-slot .lesson-launch{border:1px solid #d6e5da;border-radius:9px;margin-bottom:8px;background:white}
+@media(max-width:600px){
+ .guide-ui #stage{height:300px}
+ .guide-ui.quick-open #stage{height:255px}
+ #mobile-lesson-slot .launch-label{font-size:10px;margin-bottom:5px}
+}
+
 </style></head>
 <body>
-<header class="top"><a class="brand" href="./"><span class="brandmark">⌬</span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="release">v0.5.4 <span>集气入口修复</span></div><div class="top-buttons"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="focus-mode" title="切换宽幅实验台" aria-pressed="false">▣ <span>宽幅台面</span></button><button id="menu-btn" aria-expanded="false">☰ <span>更多</span></button><div id="menu" hidden><button id="reset">新建实验</button><button id="export">导出存档</button><button id="import">导入存档</button><button id="safety">实验规范</button></div></div></header>
+<header class="top"><a class="brand" href="./"><span class="brandmark">⌬</span><span>OpenChemLab<small>开放化学实验室</small></span></a><div class="release">v0.5.5 <span>易用性升级</span></div><div class="top-buttons"><button id="undo" title="撤销">↶ <span>撤销</span></button><button id="redo" title="重做">↷ <span>重做</span></button><button id="focus-mode" title="切换宽幅实验台" aria-pressed="false">▣ <span>宽幅台面</span></button><button id="menu-btn" aria-expanded="false">☰ <span>更多</span></button><div id="menu" hidden><button id="reset">新建实验</button><button id="export">导出存档</button><button id="import">导入存档</button><button id="safety">实验规范</button></div></div></header>
 <div id="startup-message" role="status">实验室正在初始化…</div>
 <noscript><p class="startup-noscript">浏览器未启用 JavaScript，实验无法运行。请启用后重新打开网页。</p></noscript>
 <script>
@@ -119,11 +176,13 @@
 <aside class="library">
 <div class="side-head"><h2>实验资源</h2><span class="tiny">选择或拖入台面</span></div>
 <div class="library-tabs"><button data-lib="reagents" class="active">溶液</button><button data-lib="powders">固体</button><button data-lib="tools">器材</button><button data-lib="presets">实验</button></div>
+<div class="library-foot lesson-launch"><div class="launch-label">跟着做 · 引导实验</div><div class="lesson-grid"><button id="guided">规范滴定</button><button id="dry-guide">固体称量</button><button id="heat-guide">纯水加热</button><button id="gas-guide">CO₂ 集气</button></div></div>
 <div id="library-content"></div>
-<div class="library-foot"><button id="guided">开始：规范滴定</button><button id="dry-guide">开始：固体称量</button><button id="heat-guide">开始：纯水加热</button><button id="gas-guide">开始：CO₂ 集气</button><small>选一个引导实验，熟悉真实操作。</small></div>
 </aside>
 <section class="main">
 <div class="bench-head"><div><h1 id="lab-title">自由实验台</h1><p id="lab-hint">点击左侧药品，选择台面容器。</p></div><span class="ready" id="status">● 就绪</span></div>
+<div class="work-mode"><div class="mode-pills" role="group" aria-label="操作模式"><button id="mode-guide" aria-pressed="true">新手引导</button><button id="mode-free" aria-pressed="false">自由操作</button></div><button id="new-lab" class="new-lab">＋ 新建实验</button></div>
+<div id="mobile-lesson-slot"></div><section id="next-guide" class="next-guide" aria-label="下一步操作"><div class="next-main"><div class="next-text"><span id="next-stage" class="next-stage">开始</span><h3 id="next-title">选择药品</h3><p id="next-detail">点击药品，确认剂量后观察实验现象。</p></div><button id="next-action" class="primary">打开药品库</button></div><div id="common-reagents" class="common-reagents"><span>常用药品</span><button data-common="water">H₂O 水</button><button data-common="HCl">HCl 盐酸</button><button data-common="NaOH">NaOH 氢氧化钠</button><button data-common="NaCl">NaCl 氯化钠</button></div></section>
 <div class="bench-card"><div class="bench-toolbar"><div><span class="bench-label">LAB / 01</span><span id="bench-caption">拖放器材 · 称量 / 取样 · 倾倒</span></div><div class="bench-controls">
     <div class="camera-controls" aria-label="实验台视图">
       <button id="zoom-out" aria-label="缩小">−</button><button id="zoom-reset" title="恢复原始视图">100%</button><button id="zoom-in" aria-label="放大">+</button><button id="pan-mode" aria-pressed="false" title="拖动空白台面移动视图">✥</button>
@@ -131,7 +190,7 @@
 <div id="stage"><canvas id="bench" tabindex="0" aria-label="虚拟实验台，可拖动容器和仪器；下方有等效操作控件"></canvas><div id="motion-label" hidden></div><div id="drag-label" hidden></div>
     <section id="quick-dose" hidden aria-label="容器旁加液确认">
       <div class="quick-head"><div><small id="quick-target"></small><h3 id="quick-name"></h3></div><button id="quick-close" aria-label="关闭">×</button></div>
-      <div id="quick-stock" hidden></div>
+      <div class="quick-receiver" id="quick-receiver"><label>加入到<select id="quick-vessel"></select></label></div><div id="quick-stock" hidden></div>
       <div id="hand-controls" hidden>
         <div class="cap-row"><span id="cap-status">瓶盖已关闭</span><button id="quick-cap">开盖</button></div>
         <div class="hand-meter"><div><small>本次流出</small><strong id="hand-ml">0.00 mL</strong></div><div><small>瓶内剩余</small><strong id="hand-left">50.00 mL</strong></div></div>
@@ -140,7 +199,7 @@
       </div>
       <div id="exact-fields">
       <div class="quick-fields"><label>浓度 / mol·L⁻¹<input id="quick-m" type="number" min="0" max=".5" step=".005"></label><label>体积 / mL<input id="quick-ml" type="number" min=".01" max="250" step=".5"></label></div>
-      <button id="quick-confirm" class="primary">倾倒加入</button></div><div id="quick-note" aria-live="polite"></div>
+      <div id="quick-volumes" class="quick-volumes" aria-label="常用体积"><button type="button" data-volume="1">1 mL</button><button type="button" data-volume="5">5 mL</button><button type="button" data-volume="10">10 mL</button><button type="button" data-volume="25">25 mL</button></div><button id="quick-confirm" class="primary">倾倒加入</button></div><div id="quick-note" aria-live="polite"></div>
     </section></div><div id="quick-dock"></div>
 <div class="bench-footer"><div id="object-list" aria-label="选择台面器材"></div><button id="stock-add" title="将当前药品放到实验台">＋ 药品瓶</button><button id="fit-bench" title="重新排布容器及装置">重新排布</button></div></div>
 <section id="heat-panel" class="context heat-panel" hidden aria-label="加热与测温控制">
@@ -1142,6 +1201,65 @@ function gasSampleTotal(tools){
  return tools.filter(t=>t.kind==='gasline').reduce((n,t)=>n+(t.sample?.mol||0),0);
 }
 
+// Pedagogical navigation only. No inventory changes or chemistry predictions.
+// Recommendations are derived from the live scene, not a separate step counter.
+function chooseGuide(q){
+ const step=(title,detail,action='',label='',focus=null,stage='')=>({title,detail,action,label,focus,stage});
+ if(q.runningHeat)return step(q.runningHeat==='heat'?'正在加热':'正在冷却','温度和模拟时间实时更新。可以点击实验台的停止按钮。','','',null,'运行中');
+ if(q.busy&&!q.hot)return step('正在完成本次操作','观察实验台动画；计算完成后自动出现下一步。','','',null,'进行中');
+ if(q.quick)return step(q.quick.bottle?'控制药品瓶':'确认加入药品',q.quick.bottle?'先开盖，再按住倾倒；松手结束。':'选择接收容器，核对浓度与体积，再点击「倾倒加入」。','dose','查看加液卡',q.quick.focus,'确认');
+ if(q.hot)return step('观察温度与冷却','热态时其他物料操作锁定。可继续加热，或冷却至室温。','heat-panel','打开热学控制',q.heatFocus,'热学');
+ if(q.scene==='gas'&&q.gas){
+   const g=q.gas;
+   if(g.sample>0)return step('集气完成','观察集气室 CO₂ 物质的量；源体系和样品分别记账。','gas-ledger','查看气体台账',g.cell,'已收集');
+   if(!g.hasGas){
+     if(g.attached)return step('先断开集气装置','当前气相 CO₂ 较少；断开后可继续添加试剂。','gas-detach','断开导管',g.cell,'1 / 3');
+     if(g.canDose)return step('先产生 CO₂','当前碳酸体系的气相 CO₂ 较少。选择盐酸，在加液卡核对虚拟剂量并观察变化。','gas-acid','选择盐酸',g.source,'1 / 3');
+     return step('检查源体系','需要含碳酸体系的锥形瓶和有效气相计算结果。可自由添加或调整药品。','reagents','打开药品库',g.source,'准备');
+   }
+   if(!g.attached)return step('连接导管与集气室','拖动集气室至锥形瓶，或点击下面的等效连接按钮。','gas-attach','连接到锥形瓶',g.cell,'2 / 3');
+   if(g.canSample)return step('开始虚拟集气','点击集气室阀门或下面的取样按钮，观察导管中的转移动画。','gas-sample','连通并取样',g.cell,'3 / 3');
+ }
+ if(q.scene==='dry'&&q.dry){
+   const d=q.dry;
+   if(d.done)return step('样品已加入溶液','观察溶液颜色与物种变化。也可以选中玻璃棒进行搅拌。','results','查看实验结果',d.source,'已完成');
+   if(d.weighed){
+     if(!d.capped)return step('盖回广口瓶','取用结束后盖回瓶盖，防止污染。','dry-cap','盖回瓶盖',d.jar,'6 / 8');
+     if(d.mounted)return step('取下称量皿','已经记录净质量；先将称量皿从电子天平移开。','dry-lift','取下称量皿',d.dish,'7 / 8');
+     return step('将固体加入烧杯','拖动称量皿至烧杯，或点击等效转移按钮。观察颗粒与溶解动画。','dry-dissolve','转入溶液',d.dish,'8 / 8');
+   }
+   if(d.dishMg>0){
+     if(d.tared)return step('记录净质量','读数为去皮后的样品净质量。记录后方可转移。','dry-read','记录净质量',d.balance,'5 / 8');
+     return step('检查称量状态','称量皿已有样品但未完成有效去皮。请清洁空皿后重新称量。','dry-panel','检查称量皿',d.dish,'检查');
+   }
+   if(!d.mounted)return step('放置空称量皿','把洁净、干燥的空皿放上秤盘；禁止直接把药品放到天平。','dry-place','空皿上秤',d.dish,'1 / 8');
+   if(!d.tared)return step('空皿去皮','点击电子天平 TARE，确认净重为 0.000 g。','dry-tare','去皮 / TARE',d.balance,'2 / 8');
+   if(d.spoonMg>0)return step('转移到称量皿','把药匙中的样品移到已经去皮的空皿。','dry-deposit','转至称量皿',d.spoon,'4 / 8');
+   if(d.capped)return step('打开广口瓶','使用洁净干燥药匙取样；瓶盖内面朝上。','dry-cap','打开瓶盖',d.jar,'3 / 8');
+   return step('使用药匙取样','核对取样质量后点击取样；药匙中的质量会参与后续称量。','dry-scoop','查看取样量',d.spoon,'3 / 8');
+ }
+ if(q.scene==='heat'&&q.heatFocus)return step('设置加热条件','选择有效功率、目标温度和模拟速度，再开始加热。','heat-panel','打开加热控制',q.heatFocus,'热学');
+ if(q.scene==='titrate'&&q.titration){
+   const a=q.titration;
+   if(!a.target||!a.supported)return step('检查滴定装置','滴定管必须固定并正确连接接收容器。','titrate-panel','查看滴定装置',a.focus,'准备');
+   const steps={
+     clean:['清洗滴定管','先用去离子水清洁，废液分类收集。','完成清洗'],
+     condition:['用待用液润洗','核对待用液及浓度，再润洗滴定管。','设置润洗液'],
+     fill:['装入待用液','选择装液量；滴定管旋塞保持关闭。','设置装液量'],
+     funnel:['移开加液漏斗','防止漏斗残液改变读数。','移开漏斗'],
+     purge:['排除尖端气泡','少量液体排至独立虚拟废液容器。','排气泡至废液'],
+     read:['记录初读数','平视液面，记录初读数后才可滴定。','记录初读数'],
+     run:['开始滴定','点击旋塞或滴加按钮；接近终点减小每步量。','查看滴加设置']
+   };
+   const k=steps[a.step];if(k)return step(k[0],k[1],['condition','fill','run'].includes(a.step)?'titrate-panel':'titrate-step',k[2],a.focus,a.step==='run'?'滴定中':`${a.index+1} / 6`);
+ }
+ if(q.selection==='v'&&q.connected)return step('操作已连接的仪器','瓶口已连接仪器，不能直接倾倒。选中仪器继续操作或断开连接。','connected','操作仪器',q.connected,'器材');
+ if(q.selection!=='v')return step('操作选中的器材','下方操作卡显示当前器材可执行的操作；拖放与点击都可使用。','context','查看操作卡',q.focus,'自由实验');
+ if(q.empty)return step('第一步：选择药品','点击常用药品或左侧药品库；系统会提示接收容器与剂量。','reagents','打开药品库',q.focus,'开始');
+ return step('继续添加或观察','点击下一种药品继续实验，或在右侧切换高中、竞赛、大学查看方程式。','reagents','添加药品',q.focus,'自由实验');
+}
+
+
 
 
 
@@ -1167,7 +1285,7 @@ const sci=x=>Number.isFinite(x)?x.toExponential(3):'—';
 const newV=(type='beaker',x=.50,y=.89)=>({id:id(),type,x,y,doses:[],activity:'davies',gas:false,history:[]});
 const newT=(kind,target=null)=>({id:id(),kind,target,x:.2,y:.42,reagent:'NaOH',m:.05,left:0,used:0,step:0,initial:null,residue:[],...(kind==='gasline'?{sample:emptyGasSample()}: {})});
 function fresh(){const v=newV();return {vessels:[v],tools:[],bottles:[],dry:[],heat:{items:[],record:null},selected:v.id,log:[],waste:[],vented:0,gasDiscarded:0,title:'自由实验台',caption:'选择药品，点击容器后添加。'};}
-const storageKey='openchemlab-v054';
+const storageKey='openchemlab-v055';
 function normalize(raw){
   const s=copy(raw);
   if(!s||!Array.isArray(s.vessels)||s.vessels.length<1||s.vessels.length>6)throw Error('容器数量不正确');
@@ -1232,9 +1350,11 @@ function normalize(raw){
   return s;
 }
 let state=fresh(),migration=false;
-try{for(const key of [storageKey,'openchemlab-v053','openchemlab-v052','openchemlab-v051','openchemlab-v050','openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
+try{for(const key of [storageKey,'openchemlab-v054','openchemlab-v053','openchemlab-v052','openchemlab-v051','openchemlab-v050','openchemlab-v040','openchemlab-v032','openchemlab-v031','openchemlab-v03','openchemlab-v02','openchemlab-v01']){const data=localStorage.getItem(key);if(data){state=normalize(JSON.parse(data));migration=key!==storageKey;break;}}}catch{}
 let selection={kind:'v',id:state.selected},chosen='HCl',lib='reagents',tab='species',mode='add';
 let studyLevel='school';
+let uiMode='guide',guideFocus=null,guideCurrent=null;
+try{if(localStorage.getItem('openchemlab-ui-mode')==='free')uiMode='free';}catch{}
 try{const p=localStorage.getItem('openchemlab-study-level');if(Object.hasOwn(STUDY_LEVELS,p))studyLevel=p;}catch{}
 const studySteps=new Map();
 let studyCopyText='';
@@ -1355,7 +1475,7 @@ function restore(dir){
 function selectDry(d){if(!d||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'d',id:d.id};mode='dry';if(d.kind==='jar')dryDraft.jar=d.id;refresh(true);schedulePaint();}
 function selectV(v,keepMode=false){if(!v||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'v',id:v.id};state.selected=v.id;if(!keepMode)mode='add';refresh(true);schedulePaint();}
 function selectT(t){if(!t||hand)return;if(!thermalLock())heatOpen=false;closeQuick();selection={kind:'t',id:t.id};if(t.target)state.selected=t.target;mode='tool';refresh(true);schedulePaint();}
-function selectR(r,v=selectedV()){if(!r||!v)return;chosen=r.id;selectV(v);renderLibrary(false);if(innerWidth<=600)$('context').scrollIntoView({block:'nearest',behavior:'auto'});}
+function selectR(r,v=selectedV()){if(!r||!v)return;chosen=r.id;selectV(v);renderLibrary(false);if(innerWidth<=600&&uiMode==='free')$('context').scrollIntoView({block:'nearest',behavior:'auto'});}
 function lockMessage(){toast(thermalLock()?'热态实验已锁定其他物料操作；请先停止加热并冷却至室温。':'请等待计算或动画结束；可停止连续操作。');}
 function ensureFree(){if(busy()){lockMessage();return false;}return true;}
 function confirmBox(title,msg,action){
@@ -1365,6 +1485,7 @@ function confirmBox(title,msg,action){
 function resetState(s,msg){
   if(heatRun)finishHeat('已停止热学操作');heatOpen=false;$('heat-vessel').value='';
   closeQuick();stopSequence();stopMotion();cancelRequests();resultCache.clear();studySteps.clear();
+  libraryQuery='';
   drag=null;libDrag=null;panning=null;hover=null;suppressClick=false;
   $('drag-label').hidden=true;$('drag-ghost').hidden=true;
   camera={z:1,x:0,y:0};panMode=false;updateCameraUI();
@@ -2064,7 +2185,7 @@ function renderCanvas(now=performance.now()){
     text(ctx,'独立废液',a.x,(top+base)/2,9*s,'#60816b');
     const q=(p*3)%1;ctx.beginPath();ctx.ellipse(a.x,a.y+(top+7*s-a.y)*q,2.3*s,3.5*s,0,0,Math.PI*2);ctx.fillStyle='#80b5c0';ctx.fill();ctx.restore();
   }
-  drawEffects(motion,p,pose,poseMouth);paintHand(now);ctx.restore();
+  drawEffects(motion,p,pose,poseMouth);paintHand(now);paintGuideFocus();ctx.restore();
   if(heatRun){$('motion-label').hidden=false;$('motion-label').textContent=(heatRun.power?'加热':'自然冷却')+' · '+fmt(heatReadoutTemp,1)+' ℃';}
   if(hand){$('motion-label').hidden=false;$('motion-label').textContent='倾斜 '+Math.round(hand.angle)+'° · '+fmt(hand.amount,2)+' mL';}
   if(motion){
@@ -2237,6 +2358,19 @@ function vContext(v){
       `<label>倾斜角度 <span id="angle-text">${esc(draft.angle)}°</span><input data-field="angle" type="range" min="55" max="90" value="${esc(draft.angle)}"></label>`+
       action('transfer-do','倾倒',b||invalid,true))+actions(action('back','返回',b));
   }
+  if(uiMode==='guide'){
+    return heading(vName(v),'当前容器 · 点击药品库选择试剂',fmt(volume(v),1)+' / '+capacity(v)+' mL')+
+      (connected?`<p class="simple-note">瓶口已连接 ${esc(T_NAMES[connected.kind])}，请先操作或断开该仪器。</p>`:
+      '<p class="simple-note">点击药品图标或拖入容器，核对剂量后播放物料转移动画。</p>')+
+      '<div class="simple-vessel">'+action('guide-dose','加入 '+esc(r.label),b||!!connected,true)+action('stir','搅拌',b||!volume(v)||!!connected)+action('choose-tool','添加器材',b)+
+      (connected?action('guide-connected','操作已连接仪器',b):'')+
+      '</div><details class="more-vessel"><summary>更多容器操作</summary>'+
+      actions(action('transfer','转移液体',b||!volume(v)||v.gas||!!connected||state.vessels.length<2)+
+      action('heat-open','热学操作',b||!heatEligible(v))+
+      (v.type==='flask'&&v.gas?action('add-gasline','连接集气装置',b||!!connected):'')+
+      action('guide-dispose','清空容器',b||!volume(v))+action('remove-v','移除容器',b||state.vessels.length<2))+
+      '</details>';
+  }
   return heading('加入药品',vName(v)+' · '+r.name,fmt(volume(v),1)+' / '+capacity(v)+' mL')+
     fields(selectField('药品','r',reagentOptions(chosen))+
     field('浓度 / mol·L⁻¹','m','number',`min="0" max=".5" step=".005" ${r.id==='water'?'disabled':''}`)+
@@ -2316,6 +2450,9 @@ ctxEl.addEventListener('click',e=>{
   else if(a==='stock-cap'){const b=selectedB();if(b)toggleCap(b);}
   else if(a==='stock-pour'){const b=selectedB();if(b)openQuick(byReagent[b.reagent],v,b);}
   else if(a==='stock-remove'){const b=selectedB();if(b&&ensureFree())confirmBox('移除工作液瓶','剩余液体单独记为废液，不倒回原试剂瓶。',()=>commit(()=>{stashWaste(bName(b),b.reagent,b.left,b.m);state.bottles=state.bottles.filter(q=>q!==b);selection={kind:'v',id:state.selected};mode='add';},'移除 '+bName(b)));}
+  else if(a==='guide-dose')openQuick(byReagent[chosen],v);
+  else if(a==='guide-connected'){const a=mouthTool(v);if(a)selectT(a);}
+  else if(a==='guide-dispose')disposeV(v);
   else if(a==='add-dose')addDose(v,byReagent[chosen],Number(draft.ml),byReagent[chosen].id==='water'?0:Number(draft.m));
   else if(a==='stir'){if(ensureFree()){if(motionSpeed){motion={...recordMotion('stir',v),start:performance.now(),speed:motionSpeed};refresh(false);schedulePaint();}else toast('搅拌示意已关闭；模型假设充分混合。');}}
   else if(a==='transfer'){mode='transfer';draftKey='';renderContext(true);}
@@ -2625,7 +2762,7 @@ function refresh(force=false){
   $('object-list').innerHTML=[...state.vessels.map(v=>({kind:'v',id:v.id,name:vName(v)})),...state.tools.map(t=>({kind:'t',id:t.id,name:tName(t)})),...state.bottles.map(b=>({kind:'b',id:b.id,name:bName(b)})),...state.dry.map(d=>({kind:'d',id:d.id,name:dryName(d)})),...state.heat.items.map(a=>({kind:'h',id:a.id,name:HEAT_NAMES[a.kind]}))].map(o=>`<button data-kind="${o.kind}" data-id="${o.id}" class="${selection.kind===o.kind&&selection.id===o.id?'active':''}">${esc(o.name)}</button>`).join('');
   $('guided').disabled=busy();$('dry-guide').disabled=busy();$('heat-guide').disabled=busy();$('gas-guide').disabled=false;
   $('gas-guide').title=busy()?'当前有实验操作，点击查看处理提示':'加载 CO₂ 集气引导实验';$('fit-bench').disabled=busy();$('stock-add').disabled=busy();updateQuick();
-  renderContext(force);inspector();refreshHeat();
+  renderContext(force);inspector();refreshHeat();renderGuide();
   const v=selectedV();$('activity').value=v.activity;$('gas-mode').value=v.gas?'yes':'no';$('motion-speed').value=String(motionSpeed);
   $('activity').disabled=busy();$('gas-mode').disabled=busy();$('gas-vent').disabled=busy()||!v.gas||!isSolved(v);
   $('clear-vessel').disabled=busy()||!volume(v);
@@ -2647,10 +2784,10 @@ $('menu-btn').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('menu-btn').setA
 function closeMenu(){$('menu').hidden=true;$('menu-btn').setAttribute('aria-expanded','false');}
 $('safety').onclick=()=>{closeMenu();$('safety-dialog').showModal();};
 $('reset').onclick=()=>{closeMenu();confirmBox('新建实验','当前实验可通过撤销恢复。建议先导出重要记录。',()=>resetState(fresh(),'新建实验'));};
-$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5.4',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{closeMenu();const blob=new Blob([JSON.stringify({format:'openchemlab/0.5.5',state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='openchemlab-experiment.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{closeMenu();$('file').click();};
-$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5','openchemlab/0.5.1','openchemlab/0.5.2','openchemlab/0.5.3','openchemlab/0.5.4'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
-function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');}
+$('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{if(file.size>3e6)throw Error('文件过大');const obj=JSON.parse(await file.text());if(!['openchemlab/0.1','openchemlab/0.2','openchemlab/0.3','openchemlab/0.3.1','openchemlab/0.3.2','openchemlab/0.4','openchemlab/0.5','openchemlab/0.5.1','openchemlab/0.5.2','openchemlab/0.5.3','openchemlab/0.5.4','openchemlab/0.5.5'].includes(obj.format))throw Error('不支持的文件版本');const s=normalize(obj.state);resetState(s,'导入实验');toast('已导入实验。旧仪器若无准备记录，须重新准备。');}catch(e){toast('导入失败：'+e.message);}finally{$('file').value='';}};
+function closeQuick(){if(hand)cancelHand();quick=null;$('quick-dose').hidden=true;document.body.classList.remove('quick-open');renderGuide();schedulePaint();}
 function addStock(r,pos=null){
   if(!ensureFree())return;
   if(state.bottles.length>=12){toast('台面最多 12 个工作液瓶。');return;}
@@ -2677,14 +2814,15 @@ function openQuick(r,v,b=null){
   $('exact-toggle').setAttribute('aria-expanded','false');
   if(b){$('hand-ml').textContent='0.00 mL';$('hand-left').textContent=fmt(b.left,2)+' mL';}
   $('quick-dose').hidden=false;document.body.classList.add('quick-open');
-  if(innerWidth<=600)stage.scrollIntoView({block:'nearest',behavior:'auto'});
-  positionQuick();updateQuick();schedulePaint();
+  positionQuick();updateQuick();renderGuide();measure();schedulePaint();
+  if(uiMode==='guide')$('quick-dose').scrollIntoView({block:'nearest',behavior:'auto'});
+  else if(innerWidth<=600)stage.scrollIntoView({block:'nearest',behavior:'auto'});
 }
 
 function positionQuick(){
   if(!quick)return;const v=vBy(quick.v);if(!v){closeQuick();return;}
   const g=vGeom(v),el=$('quick-dose'),dock=$('quick-dock');
-  const useDock=view.w<620||view.h<300;
+  const useDock=uiMode==='guide'||view.w<620||view.h<300;
   if(!hand&&el.parentElement!==(useDock?dock:stage))(useDock?dock:stage).append(el);
   if(useDock)return;
   const q=worldToScreen({x:g.x,y:g.mouthY},camera),half=g.half*camera.z,ww=el.offsetWidth,hh=el.offsetHeight;
@@ -2698,6 +2836,17 @@ function updateQuick(){
   const v=vBy(quick.v),b=bBy(quick.b),r=byReagent[quick.r];
   if(!v||quick.b&&!b){closeQuick();return;}
   const ml=Number($('quick-ml').value),m=Number($('quick-m').value),room=Math.max(0,capacity(v)-volume(v));
+  const receiver=$('quick-vessel');
+  const receiverOptions=state.vessels.map(a=>opt(a.id,vName(a)+(mouthTool(a)?' · 已连接仪器':''),v.id)).join('');
+  if(receiver.dataset.options!==receiverOptions){receiver.innerHTML=receiverOptions;receiver.dataset.options=receiverOptions;}
+  receiver.value=v.id;receiver.disabled=busy()||state.vessels.length<2;
+  $('quick-receiver').hidden=uiMode!=='guide'&&state.vessels.length<2;
+  $('quick-target').textContent='接收容器 · '+vName(v);
+  for(const button of $('quick-volumes').querySelectorAll('[data-volume]')){
+    const n=Number(button.dataset.volume);
+    button.disabled=busy()||n>room+1e-8||n>(b?.left??Infinity)||!!mouthTool(v)||!!b?.capped;
+    button.setAttribute('aria-pressed',String(n===ml));
+  }
   let msg='剩余容量 '+fmt(room,1)+' mL · 确认后播放倾倒动画。';
   let valid=Number.isFinite(ml)&&ml>=.01&&ml<=room+1e-9&&ml<=(b?.left??Infinity)+1e-9&&(r.id==='water'||Number.isFinite(m)&&m>=1e-6&&m<=.5)&&v.doses.length<300;
   if(!valid)msg='请检查浓度、余量或目标容量。';
@@ -3192,7 +3341,7 @@ function tickHeat(now){
  const done=next.done;delete next.done;state.heat.record=next;
  appendHeatPoint(next,done);
  if(done){finishHeat(run.power?'达到目标，自动断电':'已冷却至室温');return;}
- if(now-heatLastUI>135){heatLastUI=now;refreshHeat();inspector();}
+ if(now-heatLastUI>135){heatLastUI=now;refreshHeat();inspector();renderGuide();}
  if(now-heatLastSave>1100){heatLastSave=now;save();}
 }
 function finishHeat(reason){
@@ -3381,6 +3530,149 @@ ctxEl.addEventListener('change',e=>{
   commit(()=>{t.sample={...t.sample,ml};},`集气室固定容积设为 ${ml} mL`);
 });
 $('gas-guide').onclick=gasGuide;
+
+
+// Beginner mode is an explanation/navigation layer; all actions delegate to
+// the existing validated operation handlers, including SOP and transaction locks.
+const refGuide=(kind,obj)=>obj?{kind,id:obj.id}:null;
+function guideSnapshot(){
+ const v=selectedV(),g=state.tools.find(t=>t.kind==='gasline'),src=g&&(vBy(g.target)||state.vessels.find(a=>a.type==='flask'&&a.gas)),
+   r=entry(src),d=dryKind('dish'),b=dryKind('balance'),sp=dryKind('spoon'),j=state.dry.find(a=>a.kind==='jar'),dv=state.vessels[0],t=state.tools.find(a=>a.kind==='burette');
+ const scene=state.title==='CO₂ 气液平衡与集气'?'gas':state.title==='固体称量与溶解'?'dry':state.title==='纯水加热与冷却'?'heat':state.title.startsWith('规范滴定')?'titrate':'free';
+ return {
+  scene,busy:busy(),hot:thermalHot(),runningHeat:heatRun?(heatRun.power?'heat':'cool'):null,
+  quick:quick?{bottle:!!quick.b,focus:quick.b?refGuide('b',bBy(quick.b)):refGuide('v',vBy(quick.v))}:null,
+  selection:selection.kind,focus:{...selection},empty:volume(v)===0,connected:refGuide('t',mouthTool(v)),
+  heatFocus:refGuide('h',heatKind('heater')),
+  gas:g&&src?{sample:g.sample.mol,attached:!!g.target,hasGas:r?.status==='ok'&&(r.gas?.find(a=>a.id==='CO2gas')?.mol||0)>Math.max(1e-8,.01*(r.totals?.C||0)),canDose:r?.status==='ok'&&(inventory(src.doses).totals.C||0)>0&&!mouthTool(src),canSample:canSampleGas(g,src),source:refGuide('v',src),cell:refGuide('t',g)}:null,
+  dry:d&&b&&sp&&j?{done:j.mg<10000&&!d.mg&&!sp.mg&&(inventory(dv.doses).totals.Cu||0)>0,
+     weighed:d.mg>0&&d.weighed===d.mg,mounted:b.plate===d.id,tared:b.plate===d.id&&b.tare===DISH_MG,dishMg:d.mg,spoonMg:sp.mg,capped:j.capped,
+     balance:refGuide('d',b),dish:refGuide('d',d),spoon:refGuide('d',sp),jar:refGuide('d',j),source:refGuide('v',dv)}:null,
+  titration:t?{target:!!vBy(t.target),supported:preparationAllowed(t,hasStand(vBy(t.target))),step:currentStep(t),index:t.step,focus:refGuide('t',t)}:null
+ };
+}
+function renderGuide(){
+ const el=$('next-guide');if(!el)return;
+ document.body.classList.toggle('guide-ui',uiMode==='guide');
+ $('mode-guide').setAttribute('aria-pressed',String(uiMode==='guide'));
+ $('mode-free').setAttribute('aria-pressed',String(uiMode==='free'));
+ el.hidden=uiMode!=='guide';
+ if(el.hidden){guideFocus=null;guideCurrent=null;return;}
+ const q=guideSnapshot(),g=chooseGuide(q);
+ guideCurrent=g;guideFocus=g.focus;
+ const set=(id,value)=>{const a=$(id);if(a.textContent!==value)a.textContent=value;};
+ set('next-stage','下一步 · '+g.stage);set('next-title',g.title);set('next-detail',g.detail);
+ const action=$('next-action');action.hidden=!g.action;action.textContent=g.label||'';action.disabled=false;
+ $('common-reagents').hidden=q.scene!=='free'||q.selection!=='v'||!!q.quick||q.busy||!!q.connected;
+}
+function paintGuideFocus(){
+ if(uiMode!=='guide'||!guideFocus||busy()||drag||libDrag||panning)return;
+ const b=boxes.find(q=>q.kind===guideFocus.kind&&q.id===guideFocus.id);
+ if(!b)return;
+ const x=Math.max(3,b.x-4),y=Math.max(3,b.y-4),w=Math.min(view.w-3,b.x+b.w+4)-x,h=Math.min(view.h-3,b.y+b.h+4)-y;
+ if(w<=0||h<=0)return;
+ ctx.save();ctx.strokeStyle='#bc8b46';ctx.lineWidth=2.1/camera.z;ctx.lineCap='round';
+ const L=Math.min(11/camera.z,w/3,h/3);
+ for(const [a,b,dx,dy] of [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]]){
+  ctx.beginPath();ctx.moveTo(a+dx*L,b);ctx.lineTo(a,b);ctx.lineTo(a,b+dy*L);ctx.stroke();
+ }
+ ctx.restore();
+}
+function chooseUI(modeName){
+ if(hand){toast('请先松手结束倾倒。');return;}
+ uiMode=modeName;
+ try{localStorage.setItem('openchemlab-ui-mode',uiMode);}catch{}
+ document.body.classList.toggle('guide-ui',uiMode==='guide');
+ refresh(true);positionQuick();measure();schedulePaint();
+}
+function guideReveal(id){
+ const el=$(id);if(!el)return;
+ el.scrollIntoView({block:'nearest',behavior:'auto'});
+}
+function guidePickReagent(id,v=selectedV(),ml=null,m=null){
+ if(!ensureFree()||!v||!Object.hasOwn(byReagent,id))return;
+ lib='reagents';libraryQuery='';renderLibrary(true);
+ selectR(byReagent[id],v);openQuick(byReagent[id],v);
+ if(quick&&ml!==null){
+  $('quick-ml').value=String(Math.min(ml,capacity(v)-volume(v)));
+  if(m!==null)$('quick-m').value=String(m);
+  updateQuick();
+ }
+}
+function guideSelect(kind,obj){
+ if(!obj)return false;
+ if(selection.kind===kind&&selection.id===obj.id)return true;
+ if(kind==='t')selectT(obj);else if(kind==='d')selectDry(obj);else if(kind==='v')selectV(obj);else if(kind==='h')selectHeat(obj);
+ return true;
+}
+function guideInvoke(kind,obj,action){
+ if(!guideSelect(kind,obj))return;
+ const button=ctxEl.querySelector(`[data-action="${action}"]`);
+ if(button&&!button.disabled)button.click();
+ else{guideReveal('context');toast('请检查当前操作卡的准备条件。');}
+}
+function guideRun(){
+ const key=guideCurrent?.action;
+ if(!key)return;
+ const v=selectedV(),g=state.tools.find(t=>t.kind==='gasline'),src=g&&(vBy(g.target)||state.vessels.find(a=>a.type==='flask'&&a.gas)),
+  d=dryKind('dish'),b=dryKind('balance'),sp=dryKind('spoon'),j=state.dry.find(a=>a.kind==='jar'),t=state.tools.find(a=>a.kind==='burette');
+ if(key==='dose'){guideReveal('quick-dose');return;}
+ if(key==='context'){guideReveal('context');return;}
+ if(key==='heat-panel'){const h=heatKind('heater');if(h)guideSelect('h',h);guideReveal('heat-panel');return;}
+ if(key==='gas-ledger'||key==='results'){
+   if(document.body.classList.contains('focus-lab'))$('focus-mode').click();
+   if(key==='gas-ledger')$('gas-ledger').open=true;
+   guideReveal(key==='gas-ledger'?'gas-ledger':'reaction-content');return;
+ }
+ if(!ensureFree())return;
+ if(key==='reagents'){lib='reagents';libraryQuery='';renderLibrary(true);guideReveal('library-content');$('search')?.focus({preventScroll:true});}
+ else if(key==='connected'){guideSelect('t',mouthTool(v));guideReveal('context');}
+ else if(key==='gas-acid')guidePickReagent('HCl',src,25,.05);
+ else if(key==='gas-attach'){if(guideSelect('t',g))attach(g,src);}
+ else if(key==='gas-detach'){if(guideSelect('t',g))attach(g,null);}
+ else if(key==='gas-sample'){if(guideSelect('t',g))collectGas(g);}
+ else if(key==='dry-place')guideInvoke('d',b,'dry-place');
+ else if(key==='dry-tare')guideInvoke('d',b,'dry-tare');
+ else if(key==='dry-cap')guideInvoke('d',j,'dry-cap');
+ else if(key==='dry-scoop'){
+   if(j)dryDraft.jar=j.id;
+   if(guideSelect('d',sp)){renderContext(true);guideReveal('context');$('dry-mass')?.focus({preventScroll:true});}
+ }
+ else if(key==='dry-deposit')guideInvoke('d',sp,'dry-deposit');
+ else if(key==='dry-read')guideInvoke('d',b,'dry-read');
+ else if(key==='dry-lift')guideInvoke('d',d,'dry-lift');
+ else if(key==='dry-dissolve')guideInvoke('d',d,'dry-dissolve');
+ else if(key==='dry-panel'){guideSelect('d',d);guideReveal('context');}
+ else if(key==='titrate-panel'){guideSelect('t',t);guideReveal('context');}
+ else if(key==='titrate-step'&&t)guideInvoke('t',t,'prep-'+currentStep(t));
+}
+function placeLessons(){
+ const lessons=document.querySelector('.lesson-launch'),slot=$('mobile-lesson-slot'),libContent=$('library-content');
+ if(innerWidth<=600){if(lessons.parentElement!==slot)slot.append(lessons);}
+ else if(lessons.parentElement===slot)libContent.before(lessons);
+}
+window.addEventListener('resize',placeLessons);placeLessons();
+for(const id of ['guided','dry-guide','heat-guide','gas-guide']){
+ const b=$(id);b.setAttribute('aria-label',b.textContent+'：加载引导实验，可撤销');
+}
+$('mode-guide').onclick=()=>chooseUI('guide');
+$('mode-free').onclick=()=>chooseUI('free');
+$('new-lab').onclick=()=>$('reset').click();
+$('next-action').onclick=guideRun;
+$('common-reagents').addEventListener('click',e=>{
+ const a=e.target.closest('[data-common]');if(a)guidePickReagent(a.dataset.common);
+});
+$('quick-volumes').addEventListener('click',e=>{
+ const a=e.target.closest('[data-volume]');
+ if(!quick||!a||a.disabled)return;
+ $('quick-ml').value=a.dataset.volume;updateQuick();
+});
+$('quick-vessel').onchange=()=>{
+ if(!quick||hand||busy())return;
+ const v=vBy($('quick-vessel').value);if(!v)return;
+ quick.v=v.id;state.selected=v.id;selection={kind:'v',id:v.id};mode='add';
+ refresh(true);positionQuick();schedulePaint();
+};
 
 setupWorker();renderLibrary(true);compute();refresh(true);schedulePaint();
 document.documentElement.dataset.labReady='true';
